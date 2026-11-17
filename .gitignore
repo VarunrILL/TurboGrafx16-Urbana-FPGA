@@ -1,0 +1,19 @@
+# Vivado project, Vitis workspace and everything they generate
+Vivado/
+vivado/
+workspace/
+.Xil/
+*.jou
+*.log
+*.str
+*.bit
+*.xsa
+
+# Build leftovers
+*.o
+__pycache__/
+
+# Commercial game ROMs never go in the repo
+*.pce
+games/
+.gitignore.txt

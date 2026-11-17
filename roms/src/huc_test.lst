@@ -1,0 +1,594 @@
+ca65 V2.18 - Ubuntu 2.19-1
+Main file   : huc_test.s
+Current file: huc_test.s
+
+000000r 1               ;------------------------------------------------------------------------------
+000000r 1               ; huc_test.s - self-checking test of the HuC6280-only features
+000000r 1               ;
+000000r 1               ; Runs in simulation (sim/tb_tg16_cpu_system.sv).  Each test writes its number
+000000r 1               ; to DBG_PORT0 first, so a failure shows which test it was.  At the end the ROM
+000000r 1               ; writes $AA (pass) or $EE (fail) to DBG_PORT1 and stops.
+000000r 1               ;
+000000r 1               ; Assemble with the cc65 tools (see build_roms.sh / build_roms.bat).
+000000r 1               ;------------------------------------------------------------------------------
+000000r 1                       .setcpu "HuC6280"
+000000r 1                       .include "tg16.inc"
+000000r 2               ; tg16.inc - hardware addresses with the hardware page ($FF) mapped at $0000
+000000r 2               
+000000r 2               TIMER_RELOAD    = $0C00         ; write: reload value, read: counter
+000000r 2               TIMER_CTRL      = $0C01         ; bit 0 = enable
+000000r 2               IO_PORT         = $1000         ; write: bit0 SEL, bit1 CLR.  read: joypad nibble
+000000r 2               IRQ_MASK        = $1402         ; bit0 IRQ2, bit1 IRQ1, bit2 timer (1 = disabled)
+000000r 2               IRQ_STATUS      = $1403         ; read: pending, write: acknowledge timer
+000000r 2               
+000000r 2               DBG_PORT0       = $1FF0         ; debug port, see rtl/board/tg16_cpu_system.sv
+000000r 2               DBG_PORT1       = $1FF1
+000000r 2               
+000000r 1               
+000000r 1               ; zero page variables (logical $2000-$20FF on this CPU)
+000000r 1               ticks   = $F0                   ; timer interrupts seen
+000000r 1               brk_cnt = $F1                   ; BRK / IRQ2 handler runs
+000000r 1               brk_p   = $F2                   ; P pushed by BRK
+000000r 1               tmp     = $F3
+000000r 1               
+000000r 1               .macro  test    n
+000000r 1                       lda     #n
+000000r 1                       sta     DBG_PORT0
+000000r 1               .endmacro
+000000r 1               
+000000r 1               .macro  expect_a val            ; A must equal val
+000000r 1                       cmp     #val
+000000r 1                       beq     :+
+000000r 1                       jmp     fail
+000000r 1               :
+000000r 1               .endmacro
+000000r 1               
+000000r 1               .macro  expect_p mask, val      ; (P & mask) must equal val.  Destroys A.
+000000r 1                       php
+000000r 1                       pla
+000000r 1                       and     #mask
+000000r 1                       cmp     #val
+000000r 1                       beq     :+
+000000r 1                       jmp     fail
+000000r 1               :
+000000r 1               .endmacro
+000000r 1               
+000000r 1               P_N = $80
+000000r 1               P_V = $40
+000000r 1               P_T = $20
+000000r 1               P_D = $08
+000000r 1               P_I = $04
+000000r 1               P_Z = $02
+000000r 1               P_C = $01
+000000r 1               
+000000r 1                       .segment "CODE"
+000000r 1               
+000000r 1               ;------------------------------------------------------------------------------
+000000r 1               reset:
+000000r 1  78                   sei
+000001r 1  D4                   csh                     ; high speed (7.16 MHz)
+000002r 1  D8                   cld
+000003r 1  A2 FF                ldx     #$FF
+000005r 1  9A                   txs
+000006r 1  A9 FF                lda     #$FF
+000008r 1  53 01                tam     #$01            ; MPR0 = $FF : hardware page at $0000-$1FFF
+00000Ar 1  A9 F8                lda     #$F8
+00000Cr 1  53 02                tam     #$02            ; MPR1 = $F8 : work RAM at $2000-$3FFF
+00000Er 1  64 F0                stz     ticks
+000010r 1  64 F1                stz     brk_cnt
+000012r 1               
+000012r 1               ;------------------------------------------------------------------------------
+000012r 1               ; 1: mapping registers, TAM / TMA
+000012r 1  A9 01 8D F0          test    1
+000016r 1  1F           
+000017r 1  43 02                tma     #$02
+000019r 1  C9 F8 F0 03          expect_a $F8
+00001Dr 1  4C rr rr     
+000020r 1  43 80                tma     #$80            ; MPR7 is $00 after reset
+000022r 1  C9 00 F0 03          expect_a $00
+000026r 1  4C rr rr     
+000029r 1  A9 F8                lda     #$F8
+00002Br 1  53 44                tam     #$44            ; two registers at once: MPR2 and MPR6
+00002Dr 1  A9 5A                lda     #$5A
+00002Fr 1  8D 00 22             sta     $2200
+000032r 1  AD 00 42             lda     $4200           ; same RAM byte through MPR2
+000035r 1  C9 5A F0 03          expect_a $5A
+000039r 1  4C rr rr     
+00003Cr 1  AD 00 C2             lda     $C200           ; and through MPR6
+00003Fr 1  C9 5A F0 03          expect_a $5A
+000043r 1  4C rr rr     
+000046r 1  A9 A5                lda     #$A5
+000048r 1  8D 01 C2             sta     $C201
+00004Br 1  AD 01 22             lda     $2201
+00004Er 1  C9 A5 F0 03          expect_a $A5
+000052r 1  4C rr rr     
+000055r 1  43 40                tma     #$40
+000057r 1  C9 F8 F0 03          expect_a $F8
+00005Br 1  4C rr rr     
+00005Er 1               
+00005Er 1               ;------------------------------------------------------------------------------
+00005Er 1               ; 2: zero page lives at $2000, the stack at $2100
+00005Er 1  A9 02 8D F0          test    2
+000062r 1  1F           
+000063r 1  A9 3C                lda     #$3C
+000065r 1  85 10                sta     $10
+000067r 1  AD 10 20             lda     $2010
+00006Ar 1  C9 3C F0 03          expect_a $3C
+00006Er 1  4C rr rr     
+000071r 1  A9 77                lda     #$77
+000073r 1  48                   pha
+000074r 1  AD FF 21             lda     $21FF
+000077r 1  C9 77 F0 03          expect_a $77
+00007Br 1  4C rr rr     
+00007Er 1  68                   pla
+00007Fr 1  C9 77 F0 03          expect_a $77
+000083r 1  4C rr rr     
+000086r 1  A2 05                ldx     #$05
+000088r 1  A9 42                lda     #$42
+00008Ar 1  8D 15 20             sta     $2015
+00008Dr 1  B5 10                lda     $10,x
+00008Fr 1  C9 42 F0 03          expect_a $42
+000093r 1  4C rr rr     
+000096r 1  A9 00                lda     #$00            ; (zp) : pointer at $2030 -> $2200
+000098r 1  85 30                sta     $30
+00009Ar 1  A9 22                lda     #$22
+00009Cr 1  85 31                sta     $31
+00009Er 1  B2 30                lda     ($30)
+0000A0r 1  C9 5A F0 03          expect_a $5A
+0000A4r 1  4C rr rr     
+0000A7r 1  A0 01                ldy     #$01
+0000A9r 1  B1 30                lda     ($30),y
+0000ABr 1  C9 A5 F0 03          expect_a $A5
+0000AFr 1  4C rr rr     
+0000B2r 1               
+0000B2r 1               ;------------------------------------------------------------------------------
+0000B2r 1               ; 3: register swaps and clears
+0000B2r 1  A9 03 8D F0          test    3
+0000B6r 1  1F           
+0000B7r 1  A9 11                lda     #$11
+0000B9r 1  A2 22                ldx     #$22
+0000BBr 1  A0 33                ldy     #$33
+0000BDr 1  02                   sxy                     ; X=$33 Y=$22
+0000BEr 1  E0 33                cpx     #$33
+0000C0r 1  F0 03                beq     :+
+0000C2r 1  4C rr rr             jmp     fail
+0000C5r 1  C0 22        :       cpy     #$22
+0000C7r 1  F0 03                beq     :+
+0000C9r 1  4C rr rr             jmp     fail
+0000CCr 1  22           :       sax                     ; A=$33 X=$11
+0000CDr 1  C9 33 F0 03          expect_a $33
+0000D1r 1  4C rr rr     
+0000D4r 1  E0 11                cpx     #$11
+0000D6r 1  F0 03                beq     :+
+0000D8r 1  4C rr rr             jmp     fail
+0000DBr 1  42           :       say                     ; A=$22 Y=$33
+0000DCr 1  C9 22 F0 03          expect_a $22
+0000E0r 1  4C rr rr     
+0000E3r 1  C0 33                cpy     #$33
+0000E5r 1  F0 03                beq     :+
+0000E7r 1  4C rr rr             jmp     fail
+0000EAr 1  A9 FF        :       lda     #$FF
+0000ECr 1  62                   cla
+0000EDr 1  C9 00 F0 03          expect_a $00
+0000F1r 1  4C rr rr     
+0000F4r 1  A2 FF                ldx     #$FF
+0000F6r 1  82                   clx
+0000F7r 1  E0 00                cpx     #$00
+0000F9r 1  F0 03                beq     :+
+0000FBr 1  4C rr rr             jmp     fail
+0000FEr 1  A0 FF        :       ldy     #$FF
+000100r 1  C2                   cly
+000101r 1  C0 00                cpy     #$00
+000103r 1  F0 03                beq     :+
+000105r 1  4C rr rr             jmp     fail
+000108r 1               :
+000108r 1               
+000108r 1               ;------------------------------------------------------------------------------
+000108r 1               ; 4: TST #imm,addr : Z from (mem AND imm), N and V from mem bits 7 and 6
+000108r 1  A9 04 8D F0          test    4
+00010Cr 1  1F           
+00010Dr 1  A9 C0                lda     #$C0
+00010Fr 1  85 20                sta     $20
+000111r 1  83 40 20             tst     #$40, $20
+000114r 1  08 68 29 C2          expect_p P_N|P_V|P_Z, P_N|P_V
+000118r 1  C9 C0 F0 03  
+00011Cr 1  4C rr rr     
+00011Fr 1  83 01 20             tst     #$01, $20
+000122r 1  08 68 29 C2          expect_p P_N|P_V|P_Z, P_N|P_V|P_Z
+000126r 1  C9 C2 F0 03  
+00012Ar 1  4C rr rr     
+00012Dr 1  A9 01                lda     #$01
+00012Fr 1  8D 40 22             sta     $2240
+000132r 1  93 01 40 22          tst     #$01, $2240
+000136r 1  08 68 29 C2          expect_p P_N|P_V|P_Z, 0
+00013Ar 1  C9 00 F0 03  
+00013Er 1  4C rr rr     
+000141r 1  A2 02                ldx     #$02
+000143r 1  A9 80                lda     #$80
+000145r 1  85 22                sta     $22
+000147r 1  A3 80 20             tst     #$80, $20,x
+00014Ar 1  08 68 29 C2          expect_p P_N|P_V|P_Z, P_N
+00014Er 1  C9 80 F0 03  
+000152r 1  4C rr rr     
+000155r 1  A9 40                lda     #$40
+000157r 1  8D 42 22             sta     $2242
+00015Ar 1  B3 BF 40 22          tst     #$BF, $2240,x
+00015Er 1  08 68 29 C2          expect_p P_N|P_V|P_Z, P_V|P_Z
+000162r 1  C9 42 F0 03  
+000166r 1  4C rr rr     
+000169r 1               
+000169r 1               ;------------------------------------------------------------------------------
+000169r 1               ; 5: BIT #imm also loads N and V on this CPU
+000169r 1  A9 05 8D F0          test    5
+00016Dr 1  1F           
+00016Er 1  A9 FF                lda     #$FF
+000170r 1  B8                   clv
+000171r 1  89 C0                bit     #$C0
+000173r 1  08 68 29 C2          expect_p P_N|P_V|P_Z, P_N|P_V
+000177r 1  C9 C0 F0 03  
+00017Br 1  4C rr rr     
+00017Er 1  A9 0F                lda     #$0F
+000180r 1  89 30                bit     #$30
+000182r 1  08 68 29 C2          expect_p P_N|P_V|P_Z, P_Z
+000186r 1  C9 02 F0 03  
+00018Ar 1  4C rr rr     
+00018Dr 1               
+00018Dr 1               ;------------------------------------------------------------------------------
+00018Dr 1               ; 6: TSB / TRB : N and V from the old memory value, Z from the result
+00018Dr 1  A9 06 8D F0          test    6
+000191r 1  1F           
+000192r 1  A9 C1                lda     #$C1
+000194r 1  85 24                sta     $24
+000196r 1  A9 01                lda     #$01
+000198r 1  14 24                trb     $24
+00019Ar 1  08 68 29 C2          expect_p P_N|P_V|P_Z, P_N|P_V
+00019Er 1  C9 C0 F0 03  
+0001A2r 1  4C rr rr     
+0001A5r 1  A5 24                lda     $24
+0001A7r 1  C9 C0 F0 03          expect_a $C0
+0001ABr 1  4C rr rr     
+0001AEr 1  A9 01                lda     #$01
+0001B0r 1  85 24                sta     $24
+0001B2r 1  14 24                trb     $24
+0001B4r 1  08 68 29 C2          expect_p P_N|P_V|P_Z, P_Z
+0001B8r 1  C9 02 F0 03  
+0001BCr 1  4C rr rr     
+0001BFr 1  A9 80                lda     #$80
+0001C1r 1  8D 50 22             sta     $2250
+0001C4r 1  A9 01                lda     #$01
+0001C6r 1  0C 50 22             tsb     $2250
+0001C9r 1  08 68 29 C2          expect_p P_N|P_V|P_Z, P_N
+0001CDr 1  C9 80 F0 03  
+0001D1r 1  4C rr rr     
+0001D4r 1  AD 50 22             lda     $2250
+0001D7r 1  C9 81 F0 03          expect_a $81
+0001DBr 1  4C rr rr     
+0001DEr 1  64 24                stz     $24
+0001E0r 1  A9 00                lda     #$00
+0001E2r 1  04 24                tsb     $24
+0001E4r 1  08 68 29 C2          expect_p P_N|P_V|P_Z, P_Z
+0001E8r 1  C9 02 F0 03  
+0001ECr 1  4C rr rr     
+0001EFr 1               
+0001EFr 1               ;------------------------------------------------------------------------------
+0001EFr 1               ; 7: RMBn / SMBn / BBRn / BBSn
+0001EFr 1  A9 07 8D F0          test    7
+0001F3r 1  1F           
+0001F4r 1  A9 FF                lda     #$FF
+0001F6r 1  85 26                sta     $26
+0001F8r 1  37 26                rmb3    $26
+0001FAr 1  77 26                rmb7    $26
+0001FCr 1  A5 26                lda     $26
+0001FEr 1  C9 77 F0 03          expect_a $77
+000202r 1  4C rr rr     
+000205r 1  F7 26                smb7    $26
+000207r 1  A5 26                lda     $26
+000209r 1  C9 F7 F0 03          expect_a $F7
+00020Dr 1  4C rr rr     
+000210r 1  3F 26 03             bbr3    $26, :+
+000213r 1  4C rr rr             jmp     fail
+000216r 1  FF 26 03     :       bbs7    $26, :+
+000219r 1  4C rr rr             jmp     fail
+00021Cr 1  BF 26 05     :       bbs3    $26, t7_bad
+00021Fr 1  7F 26 02             bbr7    $26, t7_bad
+000222r 1  80 03                bra     t7_ok
+000224r 1  4C rr rr     t7_bad: jmp     fail
+000227r 1               t7_ok:
+000227r 1               
+000227r 1               ;------------------------------------------------------------------------------
+000227r 1               ; 8: BSR
+000227r 1  A9 08 8D F0          test    8
+00022Br 1  1F           
+00022Cr 1  A9 00                lda     #$00
+00022Er 1  44 09                bsr     t8_sub
+000230r 1  C9 C3 F0 03          expect_a $C3
+000234r 1  4C rr rr     
+000237r 1  80 03                bra     t8_done
+000239r 1  A9 C3        t8_sub: lda     #$C3
+00023Br 1  60                   rts
+00023Cr 1               t8_done:
+00023Cr 1               
+00023Cr 1               ;------------------------------------------------------------------------------
+00023Cr 1               ; 9: block transfers.  Source = 16 bytes $00..$0F at $2280.
+00023Cr 1  A9 09 8D F0          test    9
+000240r 1  1F           
+000241r 1  A2 0F                ldx     #$0F
+000243r 1  8A           :       txa
+000244r 1  9D 80 22             sta     $2280,x
+000247r 1  CA                   dex
+000248r 1  10 F9                bpl     :-
+00024Ar 1               
+00024Ar 1  BA                   tsx
+00024Br 1  86 F3                stx     tmp             ; remember S
+00024Dr 1  A9 11                lda     #$11
+00024Fr 1  A2 22                ldx     #$22
+000251r 1  A0 33                ldy     #$33
+000253r 1               
+000253r 1  73 80 22 00          tii     $2280, $2300, $0010     ; plain copy
+000257r 1  23 10 00     
+00025Ar 1  C3 8F 22 2F          tdd     $228F, $232F, $0010     ; copy backwards -> $2320..$232F
+00025Er 1  23 10 00     
+000261r 1  D3 80 22 40          tin     $2280, $2340, $0010     ; destination fixed
+000265r 1  23 10 00     
+000268r 1  E3 80 22 50          tia     $2280, $2350, $0010     ; destination alternates $2350/$2351
+00026Cr 1  23 10 00     
+00026Fr 1  F3 80 22 60          tai     $2280, $2360, $0010     ; source alternates $2280/$2281
+000273r 1  23 10 00     
+000276r 1               
+000276r 1  C9 11 F0 03          expect_a $11                    ; A, X, Y are preserved
+00027Ar 1  4C rr rr     
+00027Dr 1  E0 22                cpx     #$22
+00027Fr 1  F0 03                beq     :+
+000281r 1  4C rr rr             jmp     fail
+000284r 1  C0 33        :       cpy     #$33
+000286r 1  F0 03                beq     :+
+000288r 1  4C rr rr             jmp     fail
+00028Br 1  BA           :       tsx
+00028Cr 1  E4 F3                cpx     tmp                     ; and so is S
+00028Er 1  F0 03                beq     :+
+000290r 1  4C rr rr             jmp     fail
+000293r 1               :
+000293r 1  A2 0F                ldx     #$0F
+000295r 1  8A           t9_chk: txa
+000296r 1  DD 00 23             cmp     $2300,x                 ; TII
+000299r 1  F0 03                beq     :+
+00029Br 1  4C rr rr             jmp     fail
+00029Er 1  DD 20 23     :       cmp     $2320,x                 ; TDD
+0002A1r 1  F0 03                beq     :+
+0002A3r 1  4C rr rr             jmp     fail
+0002A6r 1  8A           :       txa
+0002A7r 1  29 01                and     #$01
+0002A9r 1  DD 60 23             cmp     $2360,x                 ; TAI: 00 01 00 01 ...
+0002ACr 1  F0 03                beq     :+
+0002AEr 1  4C rr rr             jmp     fail
+0002B1r 1  CA           :       dex
+0002B2r 1  10 E1                bpl     t9_chk
+0002B4r 1  AD 40 23             lda     $2340                   ; TIN: last byte written wins
+0002B7r 1  C9 0F F0 03          expect_a $0F
+0002BBr 1  4C rr rr     
+0002BEr 1  AD 50 23             lda     $2350                   ; TIA: even bytes -> $2350
+0002C1r 1  C9 0E F0 03          expect_a $0E
+0002C5r 1  4C rr rr     
+0002C8r 1  AD 51 23             lda     $2351                   ;      odd bytes  -> $2351
+0002CBr 1  C9 0F F0 03          expect_a $0F
+0002CFr 1  4C rr rr     
+0002D2r 1  AD 10 23             lda     $2310                   ; nothing written past the end
+0002D5r 1  C9 00 F0 03          expect_a $00
+0002D9r 1  4C rr rr     
+0002DCr 1               
+0002DCr 1               ;------------------------------------------------------------------------------
+0002DCr 1               ; 10: SET / T flag : the next ADC, AND, ORA or EOR works on zero page [X]
+0002DCr 1  A9 0A 8D F0          test    10
+0002E0r 1  1F           
+0002E1r 1  A2 40                ldx     #$40
+0002E3r 1  A9 12                lda     #$12
+0002E5r 1  85 40                sta     $40
+0002E7r 1  A9 99                lda     #$99
+0002E9r 1  18                   clc
+0002EAr 1  F4                   set
+0002EBr 1  69 34                adc     #$34
+0002EDr 1  C9 99 F0 03          expect_a $99                    ; A is not touched
+0002F1r 1  4C rr rr     
+0002F4r 1  A5 40                lda     $40
+0002F6r 1  C9 46 F0 03          expect_a $46
+0002FAr 1  4C rr rr     
+0002FDr 1  A9 99                lda     #$99
+0002FFr 1  F4                   set
+000300r 1  29 0F                and     #$0F
+000302r 1  A5 40                lda     $40
+000304r 1  C9 06 F0 03          expect_a $06
+000308r 1  4C rr rr     
+00030Br 1  A9 99                lda     #$99
+00030Dr 1  F4                   set
+00030Er 1  09 80                ora     #$80
+000310r 1  A5 40                lda     $40
+000312r 1  C9 86 F0 03          expect_a $86
+000316r 1  4C rr rr     
+000319r 1  A9 99                lda     #$99
+00031Br 1  F4                   set
+00031Cr 1  49 FF                eor     #$FF
+00031Er 1  A5 40                lda     $40
+000320r 1  C9 79 F0 03          expect_a $79
+000324r 1  4C rr rr     
+000327r 1  A9 05                lda     #$05                    ; memory operand instead of immediate
+000329r 1  85 41                sta     $41
+00032Br 1  A9 99                lda     #$99
+00032Dr 1  18                   clc
+00032Er 1  F4                   set
+00032Fr 1  65 41                adc     $41
+000331r 1  C9 99 F0 03          expect_a $99
+000335r 1  4C rr rr     
+000338r 1  A5 40                lda     $40
+00033Ar 1  C9 7E F0 03          expect_a $7E
+00033Er 1  4C rr rr     
+000341r 1  18                   clc                             ; T is gone after one instruction
+000342r 1  A9 01                lda     #$01
+000344r 1  69 01                adc     #$01
+000346r 1  C9 02 F0 03          expect_a $02
+00034Ar 1  4C rr rr     
+00034Dr 1  08 68 29 20          expect_p P_T, 0
+000351r 1  C9 00 F0 03  
+000355r 1  4C rr rr     
+000358r 1               
+000358r 1               ;------------------------------------------------------------------------------
+000358r 1               ; 11: decimal mode
+000358r 1  A9 0B 8D F0          test    11
+00035Cr 1  1F           
+00035Dr 1  F8                   sed
+00035Er 1  18                   clc
+00035Fr 1  A9 19                lda     #$19
+000361r 1  69 28                adc     #$28
+000363r 1  C9 47 F0 03          expect_a $47
+000367r 1  4C rr rr     
+00036Ar 1  38                   sec
+00036Br 1  A9 50                lda     #$50
+00036Dr 1  E9 25                sbc     #$25
+00036Fr 1  C9 25 F0 03          expect_a $25
+000373r 1  4C rr rr     
+000376r 1  18                   clc
+000377r 1  A9 99                lda     #$99
+000379r 1  69 01                adc     #$01
+00037Br 1  C9 00 F0 03          expect_a $00
+00037Fr 1  4C rr rr     
+000382r 1  08 68 29 01          expect_p P_C, P_C
+000386r 1  C9 01 F0 03  
+00038Ar 1  4C rr rr     
+00038Dr 1  D8                   cld
+00038Er 1               
+00038Er 1               ;------------------------------------------------------------------------------
+00038Er 1               ; 12: BRK goes through the IRQ2 vector with B set, RTI skips the padding byte
+00038Er 1  A9 0C 8D F0          test    12
+000392r 1  1F           
+000393r 1  00                   brk
+000394r 1  EA                   .byte   $EA                     ; padding byte
+000395r 1  A5 F1                lda     brk_cnt
+000397r 1  C9 01 F0 03          expect_a $01
+00039Br 1  4C rr rr     
+00039Er 1  A5 F2                lda     brk_p
+0003A0r 1  29 10                and     #$10                    ; B flag in the pushed P
+0003A2r 1  C9 10 F0 03          expect_a $10
+0003A6r 1  4C rr rr     
+0003A9r 1               
+0003A9r 1               ;------------------------------------------------------------------------------
+0003A9r 1               ; 13: I/O port and joypad.  The testbench holds pad = %10100110.
+0003A9r 1  A9 0D 8D F0          test    13
+0003ADr 1  1F           
+0003AEr 1  A9 01                lda     #$01                    ; SEL = 1, CLR = 0 : directions
+0003B0r 1  8D 00 10             sta     IO_PORT
+0003B3r 1  AD 00 10             lda     IO_PORT
+0003B6r 1  C9 B5 F0 03          expect_a $B5                    ; $B0 = no CD, US region; $5 = NOT %1010
+0003BAr 1  4C rr rr     
+0003BDr 1  A9 00                lda     #$00                    ; SEL = 0 : buttons
+0003BFr 1  8D 00 10             sta     IO_PORT
+0003C2r 1  AD 00 10             lda     IO_PORT
+0003C5r 1  29 0F                and     #$0F
+0003C7r 1  C9 09 F0 03          expect_a $09                    ; NOT %0110
+0003CBr 1  4C rr rr     
+0003CEr 1  A9 02                lda     #$02                    ; CLR = 1 : all lines low
+0003D0r 1  8D 00 10             sta     IO_PORT
+0003D3r 1  AD 00 10             lda     IO_PORT
+0003D6r 1  29 0F                and     #$0F
+0003D8r 1  C9 00 F0 03          expect_a $00
+0003DCr 1  4C rr rr     
+0003DFr 1  9C 00 10             stz     IO_PORT
+0003E2r 1               
+0003E2r 1               ;------------------------------------------------------------------------------
+0003E2r 1               ; 14: interrupt mask register reads back
+0003E2r 1  A9 0E 8D F0          test    14
+0003E6r 1  1F           
+0003E7r 1  A9 05                lda     #$05
+0003E9r 1  8D 02 14             sta     IRQ_MASK
+0003ECr 1  AD 02 14             lda     IRQ_MASK
+0003EFr 1  29 07                and     #$07
+0003F1r 1  C9 05 F0 03          expect_a $05
+0003F5r 1  4C rr rr     
+0003F8r 1               
+0003F8r 1               ;------------------------------------------------------------------------------
+0003F8r 1               ; 15: timer and timer interrupt
+0003F8r 1  A9 0F 8D F0          test    15
+0003FCr 1  1F           
+0003FDr 1  A9 03                lda     #$03                    ; mask IRQ1 and IRQ2, allow the timer
+0003FFr 1  8D 02 14             sta     IRQ_MASK
+000402r 1  9C 00 0C             stz     TIMER_RELOAD            ; reload 0 : one interrupt every 1024 cycles
+000405r 1  A9 01                lda     #$01
+000407r 1  8D 01 0C             sta     TIMER_CTRL
+00040Ar 1  58                   cli
+00040Br 1  A2 00                ldx     #$00
+00040Dr 1  A0 00                ldy     #$00
+00040Fr 1               t15_wait:
+00040Fr 1  A5 F0                lda     ticks
+000411r 1  C9 03                cmp     #$03
+000413r 1  B0 09                bcs     t15_ok
+000415r 1  E8                   inx
+000416r 1  D0 F7                bne     t15_wait
+000418r 1  C8                   iny
+000419r 1  D0 F4                bne     t15_wait
+00041Br 1  4C rr rr             jmp     fail                    ; no interrupts arrived
+00041Er 1  78           t15_ok: sei
+00041Fr 1  9C 01 0C             stz     TIMER_CTRL
+000422r 1  8D 03 14             sta     IRQ_STATUS              ; acknowledge anything left over
+000425r 1  AD 03 14             lda     IRQ_STATUS
+000428r 1  29 04                and     #$04
+00042Ar 1  C9 00 F0 03          expect_a $00
+00042Er 1  4C rr rr     
+000431r 1               
+000431r 1               ;------------------------------------------------------------------------------
+000431r 1               ; 16: ST0 / ST1 / ST2 write to the video chip address ($FF:0000, 0002, 0003)
+000431r 1               ;     even when the hardware page is not mapped.  The testbench checks the bus.
+000431r 1  A9 10 8D F0          test    16
+000435r 1  1F           
+000436r 1  A9 00                lda     #$00
+000438r 1  53 01                tam     #$01                    ; unmap the hardware page from $0000
+00043Ar 1  03 05                st0     #$05
+00043Cr 1  13 34                st1     #$34
+00043Er 1  23 12                st2     #$12
+000440r 1  A9 FF                lda     #$FF
+000442r 1  53 01                tam     #$01                    ; map it back
+000444r 1               
+000444r 1               ;------------------------------------------------------------------------------
+000444r 1               ; 17: speed switch (the testbench watches speed_hi)
+000444r 1  A9 11 8D F0          test    17
+000448r 1  1F           
+000449r 1  54                   csl
+00044Ar 1  EA                   nop
+00044Br 1  D4                   csh
+00044Cr 1               
+00044Cr 1               ;------------------------------------------------------------------------------
+00044Cr 1  A9 AA        pass:   lda     #$AA
+00044Er 1  8D F1 1F             sta     DBG_PORT1
+000451r 1  80 FE        :       bra     :-
+000453r 1               
+000453r 1  A9 EE        fail:   lda     #$EE
+000455r 1  8D F1 1F             sta     DBG_PORT1
+000458r 1  80 FE        :       bra     :-
+00045Ar 1               
+00045Ar 1               ;------------------------------------------------------------------------------
+00045Ar 1               ; interrupt handlers
+00045Ar 1               timer_irq:
+00045Ar 1  48                   pha
+00045Br 1  8D 03 14             sta     IRQ_STATUS              ; any write acknowledges the timer
+00045Er 1  E6 F0                inc     ticks
+000460r 1  68                   pla
+000461r 1  40                   rti
+000462r 1               
+000462r 1               brk_irq:
+000462r 1  48                   pha
+000463r 1  DA                   phx
+000464r 1  E6 F1                inc     brk_cnt
+000466r 1  BA                   tsx
+000467r 1  BD 03 21             lda     $2103,x                 ; P pushed by the BRK
+00046Ar 1  85 F2                sta     brk_p
+00046Cr 1  FA                   plx
+00046Dr 1  68                   pla
+00046Er 1  40                   rti
+00046Fr 1               
+00046Fr 1               unused_irq:
+00046Fr 1  40                   rti
+000470r 1               
+000470r 1                       .segment "VECTORS"
+000000r 1  rr rr                .word   brk_irq                 ; $FFF6  IRQ2 / BRK
+000002r 1  rr rr                .word   unused_irq              ; $FFF8  IRQ1 (video)
+000004r 1  rr rr                .word   timer_irq               ; $FFFA  timer
+000006r 1  rr rr                .word   unused_irq              ; $FFFC  NMI
+000008r 1  rr rr                .word   reset                   ; $FFFE  reset
+000008r 1               

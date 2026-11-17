@@ -1,0 +1,121 @@
+ca65 V2.18 - Ubuntu 2.19-1
+Main file   : checkpoint_demo.s
+Current file: checkpoint_demo.s
+
+000000r 1               ;------------------------------------------------------------------------------
+000000r 1               ; checkpoint_demo.s - program for the mid-checkpoint demo on the Urbana board
+000000r 1               ;
+000000r 1               ; What it does, forever:
+000000r 1               ;   * reads the joypad the way a real game does (SEL / CLR on the I/O port)
+000000r 1               ;   * writes the 8 button bits to DBG_PORT0   (shown on the hex display)
+000000r 1               ;   * counts timer interrupts and writes the count to DBG_PORT1
+000000r 1               ;
+000000r 1               ; So one glance at the board shows: the CPU runs code from ROM, the mapper,
+000000r 1               ; RAM, stack, timer interrupt and I/O port work, and USB keys reach the CPU.
+000000r 1               ;
+000000r 1               ; Button byte:  bit0 I  bit1 II  bit2 SELECT  bit3 RUN
+000000r 1               ;               bit4 UP bit5 RIGHT bit6 DOWN  bit7 LEFT     (1 = pressed)
+000000r 1               ;------------------------------------------------------------------------------
+000000r 1                       .setcpu "HuC6280"
+000000r 1                       .include "tg16.inc"
+000000r 2               ; tg16.inc - hardware addresses with the hardware page ($FF) mapped at $0000
+000000r 2               
+000000r 2               TIMER_RELOAD    = $0C00         ; write: reload value, read: counter
+000000r 2               TIMER_CTRL      = $0C01         ; bit 0 = enable
+000000r 2               IO_PORT         = $1000         ; write: bit0 SEL, bit1 CLR.  read: joypad nibble
+000000r 2               IRQ_MASK        = $1402         ; bit0 IRQ2, bit1 IRQ1, bit2 timer (1 = disabled)
+000000r 2               IRQ_STATUS      = $1403         ; read: pending, write: acknowledge timer
+000000r 2               
+000000r 2               DBG_PORT0       = $1FF0         ; debug port, see rtl/board/tg16_cpu_system.sv
+000000r 2               DBG_PORT1       = $1FF1
+000000r 2               
+000000r 1               
+000000r 1               ticks   = $00                   ; zero page (logical $2000)
+000000r 1               slow    = $01
+000000r 1               pad     = $02
+000000r 1               
+000000r 1                       .segment "CODE"
+000000r 1               
+000000r 1               reset:
+000000r 1  78                   sei
+000001r 1  D4                   csh                     ; 7.16 MHz
+000002r 1  D8                   cld
+000003r 1  A2 FF                ldx     #$FF
+000005r 1  9A                   txs
+000006r 1  A9 FF                lda     #$FF
+000008r 1  53 01                tam     #$01            ; MPR0 = $FF : hardware page at $0000
+00000Ar 1  A9 F8                lda     #$F8
+00000Cr 1  53 02                tam     #$02            ; MPR1 = $F8 : RAM at $2000 (zero page + stack)
+00000Er 1  64 00                stz     ticks
+000010r 1  64 01                stz     slow
+000012r 1  64 02                stz     pad
+000014r 1               
+000014r 1  A9 03                lda     #$03            ; allow only the timer interrupt
+000016r 1  8D 02 14             sta     IRQ_MASK
+000019r 1  A9 7F                lda     #$7F            ; longest period: 128 * 1024 cycles = 18.3 ms
+00001Br 1  8D 00 0C             sta     TIMER_RELOAD
+00001Er 1  A9 01                lda     #$01
+000020r 1  8D 01 0C             sta     TIMER_CTRL
+000023r 1  58                   cli
+000024r 1               
+000024r 1               main:
+000024r 1  20 rr rr             jsr     read_pad
+000027r 1  85 02                sta     pad
+000029r 1  8D F0 1F             sta     DBG_PORT0
+00002Cr 1  A5 00                lda     ticks
+00002Er 1  8D F1 1F             sta     DBG_PORT1
+000031r 1  80 F1                bra     main
+000033r 1               
+000033r 1               ;------------------------------------------------------------------------------
+000033r 1               ; read_pad: returns the 8 buttons in A, 1 = pressed
+000033r 1               read_pad:
+000033r 1  A9 01                lda     #$01            ; SEL = 1, CLR = 0
+000035r 1  8D 00 10             sta     IO_PORT
+000038r 1  A9 03                lda     #$03            ; pulse CLR
+00003Ar 1  8D 00 10             sta     IO_PORT
+00003Dr 1  A9 01                lda     #$01
+00003Fr 1  8D 00 10             sta     IO_PORT
+000042r 1  48                   pha                     ; short delay, as games do
+000043r 1  68                   pla
+000044r 1  EA                   nop
+000045r 1  AD 00 10             lda     IO_PORT         ; LEFT DOWN RIGHT UP (active low)
+000048r 1  0A                   asl     a
+000049r 1  0A                   asl     a
+00004Ar 1  0A                   asl     a
+00004Br 1  0A                   asl     a
+00004Cr 1  85 02                sta     pad
+00004Er 1  A9 00                lda     #$00            ; SEL = 0
+000050r 1  8D 00 10             sta     IO_PORT
+000053r 1  48                   pha
+000054r 1  68                   pla
+000055r 1  EA                   nop
+000056r 1  AD 00 10             lda     IO_PORT         ; RUN SELECT II I (active low)
+000059r 1  29 0F                and     #$0F
+00005Br 1  05 02                ora     pad
+00005Dr 1  49 FF                eor     #$FF            ; make 1 = pressed
+00005Fr 1  60                   rts
+000060r 1               
+000060r 1               ;------------------------------------------------------------------------------
+000060r 1               ; timer interrupt: about 54.6 per second.  ticks goes up once every 8 of them
+000060r 1               ; so the number on the display is slow enough to read (about 7 per second).
+000060r 1               timer_irq:
+000060r 1  48                   pha
+000061r 1  8D 03 14             sta     IRQ_STATUS      ; acknowledge
+000064r 1  E6 01                inc     slow
+000066r 1  A5 01                lda     slow
+000068r 1  29 07                and     #$07
+00006Ar 1  D0 02                bne     :+
+00006Cr 1  E6 00                inc     ticks
+00006Er 1  68           :       pla
+00006Fr 1  40                   rti
+000070r 1               
+000070r 1               other_irq:
+000070r 1  40                   rti
+000071r 1               
+000071r 1                       .segment "VECTORS"
+000000r 1  rr rr                .word   other_irq       ; $FFF6  IRQ2 / BRK
+000002r 1  rr rr                .word   other_irq       ; $FFF8  IRQ1 (video)
+000004r 1  rr rr                .word   timer_irq       ; $FFFA  timer
+000006r 1  rr rr                .word   other_irq       ; $FFFC  NMI
+000008r 1  rr rr                .word   reset           ; $FFFE  reset
+000008r 1               

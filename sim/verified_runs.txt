@@ -1,0 +1,54 @@
+Simulation results for this folder
+==================================
+Run on 2026-11-16 with Verilator 5.020 (not Vivado xsim).  Re-run them in
+Vivado before the demo; the expected console lines are the PASS lines below.
+
+1) tb_klaus_6502   (huc6280_cpu with HUC_MODE = 0, all documented 6502 opcodes)
+   PASS: klaus_6502_functional_test.mem reached the success trap at $3469
+         after 30646177 instructions, 107926726 cycles.
+
+2) tb_klaus_65c02  (huc6280_cpu with HUC_MODE = 0, the opcodes the 65C02 added)
+   PASS: klaus_65c02_extended_test.mem reached the success trap at $1a95
+         after 21985228 instructions, 75607855 cycles.
+
+3) tb_tg16_cpu_system  (full huc6280 chip + RAM + ROM + joypad, huc_test.mem)
+   PASS: all 17 HuC6280 tests passed (1758 instructions).
+
+4) tb_checkpoint_demo  (the exact logic that goes on the board, checkpoint_demo.mem)
+   ok:   nothing pressed: CPU reported 00
+   ok:   button I: CPU reported 01
+   ok:   button II: CPU reported 02
+   ok:   SELECT: CPU reported 04
+   ok:   RUN: CPU reported 08
+   ok:   UP: CPU reported 10
+   ok:   RIGHT: CPU reported 20
+   ok:   DOWN: CPU reported 40
+   ok:   LEFT: CPU reported 80
+   ok:   LEFT + UP + I: CPU reported 91
+   ok:   released: CPU reported 00
+   ok:   timer interrupt counted, tick = 01 at 146488852000
+   PASS: checkpoint demo program works in simulation.
+
+What these do and do not prove
+------------------------------
+* Tests 1 and 2 are independent, public test programs, so the 6502 / 65C02
+  part of the core is checked against someone else's definition of correct.
+* Test 3 was written from the HuC6280 documentation by the same author as the
+  core.  It proves the core does what that reading of the documentation says,
+  not that the reading is right.  The remaining check is to compare
+  cpu_trace.log against a trace from an emulator (Mednafen or MAME) running the
+  same ROM.
+* Nothing here has been synthesized in Vivado or run on the Urbana board yet.
+
+Where the Klaus test images come from
+-------------------------------------
+Klaus Dormann's 6502 / 65C02 functional tests, GPL-3.0
+  https://github.com/Klaus2m5/6502_65C02_functional_tests
+klaus_6502_functional_test.mem  = bin_files/6502_functional_test.bin, unmodified,
+                                  converted with tools/bin2mem.py
+klaus_65c02_extended_test.mem   = 65C02_extended_opcodes_test (ca65 version from
+                                  https://github.com/amb5l/6502_65C02_functional_tests)
+                                  assembled with  wdc_op = 0  and  skip_nop = 1.
+                                  Those two switches turn off the WAI/STP and
+                                  undefined-opcode-NOP tests, because the HuC6280
+                                  uses those opcode slots for its own instructions.
