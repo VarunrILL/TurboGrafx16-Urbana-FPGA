@@ -8,3 +8,9 @@ IRQ_STATUS      = $1403         ; read: pending, write: acknowledge timer
 
 DBG_PORT0       = $1FF0         ; debug port, see rtl/board/tg16_cpu_system.sv
 DBG_PORT1       = $1FF1
+
+VCE_CTRL        = $0400
+VCE_ADDR_LO     = $0402
+VCE_ADDR_HI     = $0403
+VCE_DATA_LO     = $0404
+VCE_DATA_HI     = $0405

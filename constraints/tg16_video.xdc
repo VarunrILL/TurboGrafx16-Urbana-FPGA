@@ -1,9 +1,13 @@
 ################################################################################
-## tg16_checkpoint.xdc
+## tg16_video.xdc
 ##
-## This file was generated with Claude Opus 5.5, given data tables 
-## listing information about the Urbana FPGA board so that it could
-## correctly attach each input / output to proper places
+## The ONLY constraints file needed for tg16_video_top.
+##
+## Part 1 is the Lab 6.2 pin file (mb_usb_hdmi_top.xdc) with the HDMI pins
+## removed: clock, reset button, UART, USB (MAX3421E) and the hex displays.
+## Part 2 adds the switches and LEDs (pin numbers from the course's
+## urbana_ddr3.xdc) and one timing exception.
+## Part 3, at the end, puts the Lab 6.2 HDMI pins back.
 ################################################################################
 
 ## ---- Part 1: from Lab 6.2 ----------------------------------------------------
@@ -82,6 +86,8 @@ set_property PACKAGE_PIN E3 [get_ports {hex_gridB[1]}]
 set_property PACKAGE_PIN F5 [get_ports {hex_gridB[2]}]
 set_property PACKAGE_PIN H5 [get_ports {hex_gridB[3]}]
 
+## ---- Part 2: added for the checkpoint ----------------------------------------
+
 # On-board slide switches
 set_property -dict {PACKAGE_PIN G1 IOSTANDARD LVCMOS25} [get_ports {SW[0]}]
 set_property -dict {PACKAGE_PIN F2 IOSTANDARD LVCMOS25} [get_ports {SW[1]}]
@@ -118,4 +124,18 @@ set_property -dict {PACKAGE_PIN D18 IOSTANDARD LVCMOS33} [get_ports {LED[13]}]
 set_property -dict {PACKAGE_PIN E18 IOSTANDARD LVCMOS33} [get_ports {LED[14]}]
 set_property -dict {PACKAGE_PIN G17 IOSTANDARD LVCMOS33} [get_ports {LED[15]}]
 
+# The joypad byte and the switches cross into the 42.95 MHz domain through
+# two-flip-flop synchronizers (cdc_sync.sv).  Those paths are not timed.
 set_false_path -to [get_cells -hierarchical -filter {NAME =~ "*u_sync_*/meta_reg*"}]
+
+#HDMI Signals (from Lab 6.2)
+set_property -dict { PACKAGE_PIN V17   IOSTANDARD TMDS_33 } [get_ports {hdmi_tmds_clk_n}]
+set_property -dict { PACKAGE_PIN U16   IOSTANDARD TMDS_33 } [get_ports {hdmi_tmds_clk_p}]
+
+set_property -dict { PACKAGE_PIN U18   IOSTANDARD TMDS_33  } [get_ports {hdmi_tmds_data_n[0]}]
+set_property -dict { PACKAGE_PIN R17   IOSTANDARD TMDS_33  } [get_ports {hdmi_tmds_data_n[1]}]
+set_property -dict { PACKAGE_PIN T14   IOSTANDARD TMDS_33  } [get_ports {hdmi_tmds_data_n[2]}]
+
+set_property -dict { PACKAGE_PIN U17   IOSTANDARD TMDS_33  } [get_ports {hdmi_tmds_data_p[0]}]
+set_property -dict { PACKAGE_PIN R16   IOSTANDARD TMDS_33  } [get_ports {hdmi_tmds_data_p[1]}]
+set_property -dict { PACKAGE_PIN R14   IOSTANDARD TMDS_33  } [get_ports {hdmi_tmds_data_p[2]}]

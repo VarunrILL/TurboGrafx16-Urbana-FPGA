@@ -1,0 +1,228 @@
+`timescale 1ns / 1ps
+
+//checkpoint top plus the vce, frame buffer and hdmi output
+module tg16_video_top (
+    input  logic        Clk,
+    input  logic        reset_rtl_0,
+
+    //usb
+    input  logic [0:0]  gpio_usb_int_tri_i,
+    output logic        gpio_usb_rst_tri_o,
+    input  logic        usb_spi_miso,
+    output logic        usb_spi_mosi,
+    output logic        usb_spi_sclk,
+    output logic        usb_spi_ss,
+
+    //uart
+    input  logic        uart_rtl_0_rxd,
+    output logic        uart_rtl_0_txd,
+
+    //hdmi
+    output logic        hdmi_tmds_clk_n,
+    output logic        hdmi_tmds_clk_p,
+    output logic [2:0]  hdmi_tmds_data_n,
+    output logic [2:0]  hdmi_tmds_data_p,
+
+    //hex displays
+    output logic [7:0]  hex_segA,
+    output logic [3:0]  hex_gridA,
+    output logic [7:0]  hex_segB,
+    output logic [3:0]  hex_gridB,
+
+    input  logic [15:0] SW,
+    output logic [15:0] LED
+);
+
+    logic reset_ah;
+    logic clk_cpu, clk_pix, clk_pix5, locked;
+    logic [31:0] keycode0_gpio, keycode1_gpio;
+
+    assign reset_ah = reset_rtl_0;
+
+    //microblaze, usb keyboard, and all the clocks
+    mb_block mb_block_i (
+        .clk_100MHz               (Clk),
+        .gpio_usb_int_tri_i       (gpio_usb_int_tri_i),
+        .gpio_usb_keycode_0_tri_o (keycode0_gpio),
+        .gpio_usb_keycode_1_tri_o (keycode1_gpio),
+        .gpio_usb_rst_tri_o       (gpio_usb_rst_tri_o),
+        .reset_rtl_0              (~reset_ah),
+        .uart_rtl_0_rxd           (uart_rtl_0_rxd),
+        .uart_rtl_0_txd           (uart_rtl_0_txd),
+        .usb_spi_miso             (usb_spi_miso),
+        .usb_spi_mosi             (usb_spi_mosi),
+        .usb_spi_sclk             (usb_spi_sclk),
+        .usb_spi_ss               (usb_spi_ss),
+        .clk_cpu                  (clk_cpu),
+        .clk_locked               (locked),
+        .clk_pix                  (clk_pix),
+        .clk_pix5                 (clk_pix5)
+    );
+
+    //console reset
+    logic [7:0] rst_pipe = 8'hFF;
+    logic       cpu_reset;
+
+    always_ff @(posedge clk_cpu) begin
+        rst_pipe <= {rst_pipe[6:0], (reset_ah | ~locked)};
+    end
+    assign cpu_reset = rst_pipe[7];
+
+    //hdmi side reset
+    logic pix_reset;
+    cdc_sync #(.WIDTH(1)) u_sync_pixrst (.clk(clk_pix), .d(reset_ah | ~locked), .q(pix_reset));
+
+    //joypad and switches into clk_cpu
+    logic [7:0] pad_usb, pad_sw, pad;
+    logic [1:0] sw_sync;
+
+    cdc_sync #(.WIDTH(8))  u_sync_pad (.clk(clk_cpu), .d(keycode0_gpio[7:0]), .q(pad_usb));
+    cdc_sync #(.WIDTH(10)) u_sync_sw  (.clk(clk_cpu), .d({SW[15:8], SW[1:0]}), .q({pad_sw, sw_sync}));
+
+    assign pad = pad_usb | pad_sw;
+
+    //cpu
+    logic [20:0] bus_addr;
+    logic [7:0]  bus_dout, ext_din, vce_dout;
+    logic        bus_rd, bus_we, bus_stb, cs_vce;
+    logic [15:0] pc;
+    logic [7:0]  reg_a, reg_p, port0, port1;
+    logic        speed_hi;
+
+    tg16_cpu_system #(
+        .ROM_FILE   ("vce_test.mem"),
+        .ROM_ADDR_W (13),
+        .CLK_DIV    (6)
+    ) u_system (
+        .clk       (clk_cpu),
+        .reset     (cpu_reset),
+        .run       (~sw_sync[0]),
+        .pad       (pad),
+        .bus_addr  (bus_addr),
+        .bus_dout  (bus_dout),
+        .bus_rd    (bus_rd),
+        .bus_we    (bus_we),
+        .bus_stb   (bus_stb),
+        .cs_vdc    (),
+        .cs_vce    (cs_vce),
+        .cs_psg    (),
+        .ext_din   (ext_din),
+        .irq1      (1'b0),
+        .ce_7m     (),
+        .cpu_en    (),
+        .sync      (),
+        .speed_hi  (speed_hi),
+        .dbg_pc    (pc),
+        .dbg_a     (reg_a),
+        .dbg_x     (),
+        .dbg_y     (),
+        .dbg_s     (),
+        .dbg_p     (reg_p),
+        .dbg_ir    (),
+        .dbg_mpr   (),
+        .io_out    (),
+        .dbg_port0 (port0),
+        .dbg_port1 (port1)
+    );
+
+    //read data from the video chips, vdc goes here later
+    assign ext_din = cs_vce ? vce_dout : 8'hFF;
+
+    //vce
+    logic        fb_we;
+    logic [15:0] fb_waddr, fb_raddr;
+    logic [8:0]  fb_wdata, fb_rdata;
+
+    tg16_vce vce (
+        .clk     (clk_cpu),
+        .reset   (cpu_reset),
+        .cs      (cs_vce),
+        .rd      (bus_rd),
+        .we      (bus_we),
+        .stb     (bus_stb),
+        .addr    (bus_addr[2:0]),
+        .din     (bus_dout),
+        .dout    (vce_dout),
+        .dot_en  (),
+        .hsync_n (),
+        .vsync_n (),
+        .fb_we   (fb_we),
+        .fb_addr (fb_waddr),
+        .fb_data (fb_wdata)
+    );
+
+    framebuffer fb (
+        .wclk  (clk_cpu),
+        .we    (fb_we),
+        .waddr (fb_waddr),
+        .wdata (fb_wdata),
+        .rclk  (clk_pix),
+        .raddr (fb_raddr),
+        .rdata (fb_rdata)
+    );
+
+    //hdmi
+    logic [3:0] red, green, blue;
+    logic       hsync, vsync, vde;
+
+    hdmi_scan scan (
+        .clk     (clk_pix),
+        .reset   (pix_reset),
+        .fb_addr (fb_raddr),
+        .fb_data (fb_rdata),
+        .red     (red),
+        .green   (green),
+        .blue    (blue),
+        .hsync   (hsync),
+        .vsync   (vsync),
+        .vde     (vde)
+    );
+
+    hdmi_tx_0 vga_to_hdmi (
+        .pix_clk        (clk_pix),
+        .pix_clkx5      (clk_pix5),
+        .pix_clk_locked (locked),
+        .rst            (pix_reset),
+        .red            (red),
+        .green          (green),
+        .blue           (blue),
+        .hsync          (hsync),
+        .vsync          (vsync),
+        .vde            (vde),
+        .aux0_din       (4'b0),
+        .aux1_din       (4'b0),
+        .aux2_din       (4'b0),
+        .ade            (1'b0),
+        .TMDS_CLK_P     (hdmi_tmds_clk_p),
+        .TMDS_CLK_N     (hdmi_tmds_clk_n),
+        .TMDS_DATA_P    (hdmi_tmds_data_p),
+        .TMDS_DATA_N    (hdmi_tmds_data_n)
+    );
+
+    //hex displays
+    logic [15:0] hex_b_value;
+    assign hex_b_value = sw_sync[1] ? {reg_a, reg_p} : {port1, port0};
+
+    hex_driver hex_a (
+        .clk      (clk_cpu),
+        .reset    (cpu_reset),
+        .in       ({pc[15:12], pc[11:8], pc[7:4], pc[3:0]}),
+        .hex_seg  (hex_segA),
+        .hex_grid (hex_gridA)
+    );
+
+    hex_driver hex_b (
+        .clk      (clk_cpu),
+        .reset    (cpu_reset),
+        .in       ({hex_b_value[15:12], hex_b_value[11:8], hex_b_value[7:4], hex_b_value[3:0]}),
+        .hex_seg  (hex_segB),
+        .hex_grid (hex_gridB)
+    );
+
+    assign LED[7:0]  = keycode0_gpio[7:0];
+    assign LED[12:8] = 5'b00000;
+    assign LED[13]   = ~sw_sync[0];
+    assign LED[14]   = speed_hi;
+    assign LED[15]   = locked;
+
+endmodule

@@ -2,7 +2,7 @@
 # Rebuild the ROM images with the cc65 tools (ca65 + ld65) and Python 3.
 # Run from this folder:   sh build_roms.sh
 set -e
-for name in huc_test checkpoint_demo; do
+for name in huc_test checkpoint_demo vce_test; do
     ca65 -l "$name.lst" "$name.s"
     ld65 "$name.o" -o "$name.bin" -C tg16_8k.cfg
     python3 ../../tools/bin2mem.py "$name.bin" "../$name.mem"
