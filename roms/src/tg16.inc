@@ -14,3 +14,9 @@ VCE_ADDR_LO     = $0402
 VCE_ADDR_HI     = $0403
 VCE_DATA_LO     = $0404
 VCE_DATA_HI     = $0405
+
+; the vdc sits in page 0, so write a:VDC_LO in code or ca65 makes it a
+; zero page access, and zero page on the HuC6280 is ram at $2000
+VDC_AR          = $0000         ; write: register number, read: status
+VDC_LO          = $0002         ; low byte of the selected register
+VDC_HI          = $0003         ; high byte, writing it does the action
