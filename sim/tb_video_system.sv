@@ -61,7 +61,11 @@ module tb_video_system;
 
     assign ext_din = cs_vce ? vce_dout : 8'hFF;
 
-    tg16_vce vce (
+    tg16_vce #(
+        .H_START     (64),
+        .V_START     (18),
+        .USE_PATTERN (1'b1)
+    ) vce (
         .clk     (clk),
         .reset   (reset),
         .cs      (cs_vce),
@@ -74,6 +78,7 @@ module tb_video_system;
         .dot_en  (),
         .hsync_n (),
         .vsync_n (),
+        .vdc_pixel (9'h000),
         .fb_we   (fb_we),
         .fb_addr (fb_waddr),
         .fb_data (fb_wdata)

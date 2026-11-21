@@ -1,6 +1,6 @@
 `timescale 1ns / 1ps
 
-//checkpoint top plus the vce, frame buffer and hdmi output
+//checkpoint top plus the vdc, vce, frame buffer and hdmi output
 module tg16_video_top (
     input  logic        Clk,
     input  logic        reset_rtl_0,
@@ -83,14 +83,14 @@ module tg16_video_top (
 
     //cpu
     logic [20:0] bus_addr;
-    logic [7:0]  bus_dout, ext_din, vce_dout;
-    logic        bus_rd, bus_we, bus_stb, cs_vce;
+    logic [7:0]  bus_dout, ext_din, vce_dout, vdc_dout;
+    logic        bus_rd, bus_we, bus_stb, cs_vce, cs_vdc, vdc_irq;
     logic [15:0] pc;
     logic [7:0]  reg_a, reg_p, port0, port1;
     logic        speed_hi;
 
     tg16_cpu_system #(
-        .ROM_FILE   ("vce_test.mem"),
+        .ROM_FILE   ("vdc_test.mem"),
         .ROM_ADDR_W (13),
         .CLK_DIV    (6)
     ) u_system (
@@ -103,11 +103,11 @@ module tg16_video_top (
         .bus_rd    (bus_rd),
         .bus_we    (bus_we),
         .bus_stb   (bus_stb),
-        .cs_vdc    (),
+        .cs_vdc    (cs_vdc),
         .cs_vce    (cs_vce),
         .cs_psg    (),
         .ext_din   (ext_din),
-        .irq1      (1'b0),
+        .irq1      (vdc_irq),
         .ce_7m     (),
         .cpu_en    (),
         .sync      (),
@@ -125,8 +125,29 @@ module tg16_video_top (
         .dbg_port1 (port1)
     );
 
-    //read data from the video chips, vdc goes here later
-    assign ext_din = cs_vce ? vce_dout : 8'hFF;
+    //read data from the video chips
+    assign ext_din = cs_vdc ? vdc_dout : cs_vce ? vce_dout : 8'hFF;
+
+    //vdc
+    logic       dot_en, hsync_n, vsync_n;
+    logic [8:0] vdc_pixel;
+
+    tg16_vdc vdc (
+        .clk     (clk_cpu),
+        .reset   (cpu_reset),
+        .cs      (cs_vdc),
+        .rd      (bus_rd),
+        .we      (bus_we),
+        .stb     (bus_stb),
+        .addr    (bus_addr[1:0]),
+        .din     (bus_dout),
+        .dout    (vdc_dout),
+        .irq     (vdc_irq),
+        .dot_en  (dot_en),
+        .hsync_n (hsync_n),
+        .vsync_n (vsync_n),
+        .pixel   (vdc_pixel)
+    );
 
     //vce
     logic        fb_we;
@@ -143,9 +164,10 @@ module tg16_video_top (
         .addr    (bus_addr[2:0]),
         .din     (bus_dout),
         .dout    (vce_dout),
-        .dot_en  (),
-        .hsync_n (),
-        .vsync_n (),
+        .dot_en  (dot_en),
+        .hsync_n (hsync_n),
+        .vsync_n (vsync_n),
+        .vdc_pixel (vdc_pixel),
         .fb_we   (fb_we),
         .fb_addr (fb_waddr),
         .fb_data (fb_wdata)
@@ -219,8 +241,24 @@ module tg16_video_top (
         .hex_grid (hex_gridB)
     );
 
+    //irq1 is only high for a few microseconds, so show a toggle instead
+    logic irq_d, irq_led;
+
+    always_ff @(posedge clk_cpu) begin
+        if (cpu_reset) begin
+            irq_d   <= 1'b0;
+            irq_led <= 1'b0;
+        end
+        else begin
+            irq_d <= vdc_irq;
+            if (vdc_irq && !irq_d)
+                irq_led <= ~irq_led;
+        end
+    end
+
     assign LED[7:0]  = keycode0_gpio[7:0];
-    assign LED[12:8] = 5'b00000;
+    assign LED[11:8] = 4'b0000;
+    assign LED[12]   = irq_led;
     assign LED[13]   = ~sw_sync[0];
     assign LED[14]   = speed_hi;
     assign LED[15]   = locked;
