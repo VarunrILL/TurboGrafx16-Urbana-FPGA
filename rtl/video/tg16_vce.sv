@@ -1,8 +1,9 @@
 `timescale 1ns / 1ps
 
 module tg16_vce #(
-    parameter int H_START = 64,
-    parameter int V_START = 18
+    parameter int H_START     = 85,
+    parameter int V_START     = 20,
+    parameter bit USE_PATTERN = 1'b0
 ) (
     input  logic        clk,
     input  logic        reset,
@@ -16,10 +17,13 @@ module tg16_vce #(
     input  logic [7:0]  din,
     output logic [7:0]  dout,
 
-    //timing for the vdc later
+    //timing for the vdc
     output logic        dot_en,
     output logic        hsync_n,
     output logic        vsync_n,
+
+    //pixel index from the vdc
+    input  logic [8:0]  vdc_pixel,
 
     //frame buffer write port
     output logic        fb_we,
@@ -33,7 +37,7 @@ module tg16_vce #(
     logic        win_we;
     logic [7:0]  win_x, win_y;
     logic [15:0] win_addr;
-    logic [8:0]  index;
+    logic [8:0]  index, pat_index;
 
     vce_regs regs (
         .clk       (clk),
@@ -69,12 +73,15 @@ module tg16_vce #(
         .fb_addr  (win_addr)
     );
 
-    //temporary pixel source, the vdc replaces this
+    //test chart from the vce stage, kept for tb_video_system
     vce_test_pattern pattern (
         .fb_x  (win_x),
         .fb_y  (win_y),
-        .index (index)
+        .index (pat_index)
     );
+
+    //the vdc pixel lags its dot by one dot, H_START = 84 + 1 makes up for it
+    assign index = USE_PATTERN ? pat_index : vdc_pixel;
 
     vce_pixel pixel (
         .clk       (clk),

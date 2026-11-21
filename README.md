@@ -88,3 +88,24 @@ Needs the cc65 tools (`ca65`, `ld65`) and Python 3. From `roms/src/` run
   (details in `sim/verified_runs.txt`).
 * `hex_driver.sv`, the `lw_usb` USB driver, the block design recipe and pin
   constraints : ECE 385 course staff.
+
+## VDC stage (HuC6270)
+
+New files: `rtl/video/` (vdc_vram, vdc_regs, vdc_timing, vdc_bg, vdc_sprite,
+vdc_mix, tg16_vdc), `roms/src/vdc_test.s` -> `roms/vdc_test.mem`, and five
+testbenches. Changed: `tg16_vce.sv` (takes `vdc_pixel`, window now
+`H_START = 85`, `V_START = 20`), `tg16_video_top.sv` (VDC wired in, IRQ1,
+`ROM_FILE = "vdc_test.mem"`, LED 12 toggles on every IRQ1), `tb_video_system.sv`
+(keeps the old test chart with `USE_PATTERN`), `tg16.inc`, `build_roms.*`.
+
+| Top module | Expected last line |
+| --- | --- |
+| `tb_vdc_regs` | `PASS: vdc_regs` |
+| `tb_vdc_timing` | `PASS: vdc_timing, 256 x 240 picture at dot 84, line 20` |
+| `tb_vdc_bg` | `PASS: vdc_bg, 8 cases, 0 mismatches` |
+| `tb_vdc_sprite` | `PASS: vdc_sprite, 10 cases, 0 mismatches` |
+| `tb_vdc_system` | `PASS: vdc system works in simulation.` |
+
+The VDC ports are at $0000-$0003, which ca65 turns into zero page accesses
+(zero page on the HuC6280 is RAM at $2000). Write `a:VDC_LO` in assembly, or use
+the `st0` / `st1` / `st2` instructions.
