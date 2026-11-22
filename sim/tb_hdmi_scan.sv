@@ -10,10 +10,13 @@ module tb_hdmi_scan;
 
     logic        reset = 1'b1;
     logic        we = 0;
-    logic [15:0] waddr = 0;
+    logic [16:0] waddr = 0;
     logic [8:0]  wdata = 0;
-    logic [15:0] raddr;
+    logic [1:0]  wmode = 0;
+    logic [16:0] raddr;
     logic [8:0]  rdata;
+    logic [7:0]  rline;
+    logic [1:0]  rmode;
     logic [3:0]  red, green, blue;
     logic        hsync, vsync, vde;
 
@@ -24,9 +27,12 @@ module tb_hdmi_scan;
         .we    (we),
         .waddr (waddr),
         .wdata (wdata),
+        .wmode (wmode),
         .rclk  (clk_pix),
         .raddr (raddr),
-        .rdata (rdata)
+        .rdata (rdata),
+        .rline (rline),
+        .rmode (rmode)
     );
 
     hdmi_scan dut (
@@ -34,6 +40,8 @@ module tb_hdmi_scan;
         .reset   (reset),
         .fb_addr (raddr),
         .fb_data (rdata),
+        .fb_line (rline),
+        .fb_mode (rmode),
         .red     (red),
         .green   (green),
         .blue    (blue),
@@ -44,6 +52,17 @@ module tb_hdmi_scan;
 
     function automatic logic [8:0] pattern(input int x, input int y);
         return 9'((x * 3) ^ (y * 5));
+    endfunction
+
+    //lines take turns at the three dot clocks: 2, 1.5 and 1 hdmi pixels per dot
+    function automatic int mode_of(input int y);
+        return y % 3;
+    endfunction
+
+    function automatic int dot_of(input int px, input int mode);
+        if (mode == 0) return px / 2;
+        if (mode == 1) return (px * 2) / 3;
+        return px;
     endfunction
 
     function automatic logic [3:0] widen(input logic [2:0] c);
@@ -58,9 +77,9 @@ module tb_hdmi_scan;
     initial begin
         //fill the frame buffer through its write port
         for (int y = 0; y < 240; y++) begin
-            for (int x = 0; x < 256; x++) begin
+            for (int x = 0; x < 512; x++) begin
                 @(negedge clk_wr);
-                we = 1; waddr = {8'(y), 8'(x)}; wdata = pattern(x, y);
+                we = 1; waddr = {8'(y), 9'(x)}; wdata = pattern(x, y); wmode = 2'(mode_of(y));
             end
         end
         @(negedge clk_wr);
@@ -83,7 +102,7 @@ module tb_hdmi_scan;
             #1;
             if (vde) begin
                 if (sx >= 64 && sx < 576) begin
-                    c  = pattern((sx - 64) / 2, sy / 2);
+                    c  = pattern(dot_of(sx - 64, mode_of(sy / 2)), sy / 2);
                     eg = widen(c[8:6]);
                     er = widen(c[5:3]);
                     eb = widen(c[2:0]);

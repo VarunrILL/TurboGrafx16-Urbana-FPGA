@@ -153,6 +153,13 @@ set_clock_groups -asynchronous \
     -group [get_clocks -include_generated_clocks clk_100] \
     -group [get_clocks -include_generated_clocks -of_objects [get_ports sys_clk_p]]
 
+# The frame buffer is written on clk_cpu and read on clk_pix, and its small per line
+# dot clock table is read straight across. Both clocks come from clk_wiz_1, so Vivado
+# would time that crossing against edges 1 ns apart. The two sides run independently.
+set_clock_groups -asynchronous \
+    -group [get_clocks -of_objects [get_pins mb_block_i/clk_cpu]] \
+    -group [get_clocks -of_objects [get_pins {mb_block_i/clk_pix mb_block_i/clk_pix5}]]
+
 # DDR3 pins (from urbana_ddr3.xdc, unchanged)
 # PadFunction: IO_L1N_T0_34 (SCHEMATIC DDR_DQ0)
 set_property SLEW FAST [get_ports {ddr3_dq[0]}]

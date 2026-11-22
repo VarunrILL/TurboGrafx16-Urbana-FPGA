@@ -27,16 +27,18 @@ module tg16_vce #(
 
     //frame buffer write port
     output logic        fb_we,
-    output logic [15:0] fb_addr,
-    output logic [8:0]  fb_data
+    output logic [16:0] fb_addr,
+    output logic [8:0]  fb_data,
+    output logic [1:0]  fb_mode
 );
 
     logic [1:0]  dot_mode;
     logic        grey;
     logic [8:0]  pix_index, pix_color;
     logic        win_we;
-    logic [7:0]  win_x, win_y;
-    logic [15:0] win_addr;
+    logic [8:0]  win_x;
+    logic [7:0]  win_y;
+    logic [16:0] win_addr;
     logic [8:0]  index, pat_index;
 
     vce_regs regs (
@@ -75,13 +77,16 @@ module tg16_vce #(
 
     //test chart from the vce stage, kept for tb_video_system
     vce_test_pattern pattern (
-        .fb_x  (win_x),
+        .fb_x  (win_x[7:0]),
         .fb_y  (win_y),
         .index (pat_index)
     );
 
     //the vdc pixel lags its dot by one dot, H_START = 84 + 1 makes up for it
     assign index = USE_PATTERN ? pat_index : vdc_pixel;
+
+    //dot clock of each saved line, so the hdmi side knows how wide its dots are
+    assign fb_mode = dot_mode;
 
     vce_pixel pixel (
         .clk       (clk),

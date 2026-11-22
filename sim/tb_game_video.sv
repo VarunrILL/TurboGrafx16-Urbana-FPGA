@@ -25,7 +25,8 @@ module tb_game_video #(
     logic [8:0]  vdc_pixel;
 
     logic        fb_we;
-    logic [15:0] fb_waddr;
+    logic [16:0] fb_waddr;
+    logic [1:0]  fb_wmode;
     logic [8:0]  fb_wdata;
 
     tg16_cpu_system #(
@@ -99,7 +100,8 @@ module tb_game_video #(
         .vdc_pixel (vdc_pixel),
         .fb_we     (fb_we),
         .fb_addr   (fb_waddr),
-        .fb_data   (fb_wdata)
+        .fb_data   (fb_wdata),
+        .fb_mode   (fb_wmode)
     );
 
     framebuffer fb (
@@ -107,27 +109,36 @@ module tb_game_video #(
         .we    (fb_we),
         .waddr (fb_waddr),
         .wdata (fb_wdata),
+        .wmode (fb_wmode),
         .rclk  (clk),
-        .raddr (16'd0),
-        .rdata ()
+        .raddr (17'd0),
+        .rdata (),
+        .rline (8'd0),
+        .rmode ()
     );
 
-    //frame buffer colors are GGGRRRBBB, written as a plain text ppm
+    //the picture as the hdmi output shows it, 512 x 480, colors are GGGRRRBBB
+    //a line is 2 pixels per dot at 5.37 MHz, 1.5 at 7.16 MHz, 1 at 10.74 MHz
     task automatic save_ppm(input int n);
-        int fd;
+        int fd, d;
         string name;
         logic [8:0] c;
         name = $sformatf("frame_%03d.ppm", n);
         fd = $fopen(name, "w");
-        $fdisplay(fd, "P3\n256 240\n7");
-        for (int y = 0; y < 240; y++)
-            for (int x = 0; x < 256; x++) begin
-                c = fb.mem[{8'(y), 8'(x)}];
+        $fdisplay(fd, "P3\n512 480\n7");
+        for (int y = 0; y < 480; y++)
+            for (int x = 0; x < 512; x++) begin
+                case (fb.line_mode[y / 2])
+                    2'd0:    d = x / 2;
+                    2'd1:    d = (x * 2) / 3;
+                    default: d = x;
+                endcase
+                c = fb.mem[{8'(y / 2), 9'(d)}];
                 $fdisplay(fd, "%0d %0d %0d", c[5:3], c[8:6], c[2:0]);
             end
         $fclose(fd);
-        $display("frame %0d saved as %s, pc %04h, vdc cr %04h, bxr %0d, byr %0d",
-                 n, name, pc, vdc.regs.cr, vdc.regs.bxr, vdc.regs.byr);
+        $display("frame %0d saved as %s, dot clock %0s, pc %04h, vdc cr %04h, bxr %0d, byr %0d",
+                 n, name, vce.dot_mode == 0 ? "5.37" : vce.dot_mode == 1 ? "7.16" : "10.74", pc, vdc.regs.cr, vdc.regs.bxr, vdc.regs.byr);
     endtask
 
     int frame = 0;

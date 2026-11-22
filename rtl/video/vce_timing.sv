@@ -18,17 +18,21 @@ module vce_timing #(
     output logic [9:0]  dot_x,
     output logic [8:0]  line_y,
 
-    //frame buffer window, 256 x 240
+    //frame buffer window, 2048 clocks wide (256 dots at 5.37 MHz, 341 at 7.16, 512 at 10.74) x 240 lines
     output logic        fb_we,
-    output logic [7:0]  fb_x,
+    output logic [8:0]  fb_x,
     output logic [7:0]  fb_y,
-    output logic [15:0] fb_addr
+    output logic [16:0] fb_addr
 );
+
+    localparam int WIN_START = H_START * 8;
+    localparam int WIN_END   = WIN_START + 2048;
 
     logic [11:0] hcnt;
     logic [8:0]  vcnt;
     logic [3:0]  div;
     logic [9:0]  dx;
+    logic [8:0]  wx;
     logic [3:0]  period;
     logic        in_x, in_y;
 
@@ -47,11 +51,13 @@ module vce_timing #(
             vcnt <= 9'd0;
             div  <= 4'd0;
             dx   <= 10'd0;
+            wx   <= 9'd0;
         end
         else if (hcnt == LINE_CLKS - 1) begin
             hcnt <= 12'd0;
             div  <= 4'd0;
             dx   <= 10'd0;
+            wx   <= 9'd0;
             if (vcnt == FRAME_LINES - 1)
                 vcnt <= 9'd0;
             else
@@ -65,6 +71,8 @@ module vce_timing #(
                 div <= div + 4'd1;
             if (dot_en)
                 dx <= dx + 10'd1;
+            if (dot_en && in_x && wx != 9'd511)
+                wx <= wx + 9'd1;
         end
     end
 
@@ -74,11 +82,12 @@ module vce_timing #(
     assign dot_x   = dx;
     assign line_y  = vcnt;
 
-    assign in_x = (dx >= H_START) && (dx < H_START + 256);
+    //same stretch of time on every line whatever the dot clock, like a tv
+    assign in_x = (hcnt >= WIN_START) && (hcnt < WIN_END);
     assign in_y = (vcnt >= V_START) && (vcnt < V_START + 240);
 
     assign fb_we   = dot_en & in_x & in_y;
-    assign fb_x    = 8'(dx - H_START);
+    assign fb_x    = wx;
     assign fb_y    = 8'(vcnt - V_START);
     assign fb_addr = {fb_y, fb_x};
 

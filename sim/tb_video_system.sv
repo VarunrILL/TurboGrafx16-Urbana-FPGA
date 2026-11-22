@@ -18,7 +18,8 @@ module tb_video_system;
     logic [7:0]  port0, port1;
 
     logic        fb_we;
-    logic [15:0] fb_waddr;
+    logic [16:0] fb_waddr;
+    logic [1:0]  fb_wmode;
     logic [8:0]  fb_wdata, fb_rdata;
 
     int errors = 0;
@@ -81,7 +82,8 @@ module tb_video_system;
         .vdc_pixel (9'h000),
         .fb_we   (fb_we),
         .fb_addr (fb_waddr),
-        .fb_data (fb_wdata)
+        .fb_data (fb_wdata),
+        .fb_mode   (fb_wmode)
     );
 
     framebuffer fb (
@@ -89,9 +91,12 @@ module tb_video_system;
         .we    (fb_we),
         .waddr (fb_waddr),
         .wdata (fb_wdata),
+        .wmode (fb_wmode),
         .rclk  (clk_pix),
-        .raddr (16'd0),
-        .rdata (fb_rdata)
+        .raddr (17'd0),
+        .rdata (fb_rdata),
+        .rline (8'd0),
+        .rmode ()
     );
 
     //look at the middle pixel of every one of the 512 cells
@@ -102,7 +107,7 @@ module tb_video_system;
         for (int row = 0; row < 16; row++) begin
             for (int col = 0; col < 32; col++) begin
                 want = 9'({row[3:0], col[4:0]}) ^ flip;
-                got  = fb.mem[{8'(row * 15 + 7), 8'(col * 8 + 4)}];
+                got  = fb.mem[{8'(row * 15 + 7), 9'(col * 8 + 4)}];
                 if (got !== want) begin
                     if (bad < 5)
                         $display("FAIL: %s: cell (%0d, %0d) is %03h, expected %03h", what, row, col, got, want);

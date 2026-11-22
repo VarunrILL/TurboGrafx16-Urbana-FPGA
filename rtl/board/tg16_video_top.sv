@@ -151,7 +151,9 @@ module tg16_video_top (
 
     //vce
     logic        fb_we;
-    logic [15:0] fb_waddr, fb_raddr;
+    logic [16:0] fb_waddr, fb_raddr;
+    logic [7:0]  fb_rline;
+    logic [1:0]  fb_wmode, fb_rmode;
     logic [8:0]  fb_wdata, fb_rdata;
 
     tg16_vce vce (
@@ -170,7 +172,8 @@ module tg16_video_top (
         .vdc_pixel (vdc_pixel),
         .fb_we   (fb_we),
         .fb_addr (fb_waddr),
-        .fb_data (fb_wdata)
+        .fb_data (fb_wdata),
+        .fb_mode (fb_wmode)
     );
 
     framebuffer fb (
@@ -178,9 +181,12 @@ module tg16_video_top (
         .we    (fb_we),
         .waddr (fb_waddr),
         .wdata (fb_wdata),
+        .wmode (fb_wmode),
         .rclk  (clk_pix),
         .raddr (fb_raddr),
-        .rdata (fb_rdata)
+        .rdata (fb_rdata),
+        .rline (fb_rline),
+        .rmode (fb_rmode)
     );
 
     //hdmi
@@ -192,6 +198,8 @@ module tg16_video_top (
         .reset   (pix_reset),
         .fb_addr (fb_raddr),
         .fb_data (fb_rdata),
+        .fb_line (fb_rline),
+        .fb_mode (fb_rmode),
         .red     (red),
         .green   (green),
         .blue    (blue),

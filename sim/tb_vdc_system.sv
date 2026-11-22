@@ -19,7 +19,8 @@ module tb_vdc_system;
     logic [8:0]  vdc_pixel;
 
     logic        fb_we;
-    logic [15:0] fb_waddr;
+    logic [16:0] fb_waddr;
+    logic [1:0]  fb_wmode;
     logic [8:0]  fb_wdata;
 
     int errors = 0;
@@ -95,7 +96,8 @@ module tb_vdc_system;
         .vdc_pixel (vdc_pixel),
         .fb_we     (fb_we),
         .fb_addr   (fb_waddr),
-        .fb_data   (fb_wdata)
+        .fb_data   (fb_wdata),
+        .fb_mode   (fb_wmode)
     );
 
     framebuffer fb (
@@ -103,9 +105,12 @@ module tb_vdc_system;
         .we    (fb_we),
         .waddr (fb_waddr),
         .wdata (fb_wdata),
+        .wmode (fb_wmode),
         .rclk  (clk),
-        .raddr (16'd0),
-        .rdata ()
+        .raddr (17'd0),
+        .rdata (),
+        .rline (8'd0),
+        .rmode ()
     );
 
     //what vdc_test.s should put at (x, y), palette entry n is color n
@@ -134,7 +139,7 @@ module tb_vdc_system;
             bx = (split_line >= 0 && y > split_line) ? 64 : 0;
             for (int x = 0; x < 256; x++) begin
                 want = expect_dot(x, y, bg_on, bx);
-                got  = fb.mem[{8'(y), 8'(x)}];
+                got  = fb.mem[{8'(y), 9'(x)}];
                 if (got !== want) begin
                     if (bad < 5)
                         $display("FAIL: %s: dot (%0d, %0d) is %03h, expected %03h", what, x, y, got, want);
@@ -146,11 +151,9 @@ module tb_vdc_system;
         errors += bad;
     endtask
 
+    //count frame counter changes, then let the next frame be drawn completely
     task automatic wait_frames(input int n);
-        logic [7:0] start;
-        start = port0;
-        wait (port0 == 8'(start + n));
-        //let the next frame be drawn completely
+        repeat (n) @(port0);
         @(negedge vsync_n);
         @(negedge vsync_n);
     endtask

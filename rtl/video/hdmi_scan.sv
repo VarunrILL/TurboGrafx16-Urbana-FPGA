@@ -1,13 +1,17 @@
 `timescale 1ns / 1ps
 
-//640 x 480 scan, picture is 512 x 480 in the middle (2x scale)
+//640 x 480 scan, picture is 512 x 480 in the middle
+//each line is 2 hdmi pixels per dot at 5.37 MHz, 1.5 at 7.16 MHz, 1 at 10.74 MHz,
+//so the picture keeps the width a tv gives it whatever dot clock the game uses
 module hdmi_scan (
     input  logic        clk,
     input  logic        reset,
 
     //frame buffer read port
-    output logic [15:0] fb_addr,
+    output logic [16:0] fb_addr,
     input  logic [8:0]  fb_data,
+    output logic [7:0]  fb_line,
+    input  logic [1:0]  fb_mode,
 
     //to hdmi_tx
     output logic [3:0]  red,
@@ -20,6 +24,8 @@ module hdmi_scan (
 
     logic [9:0] drawX, drawY;
     logic [9:0] px;
+    logic [19:0] px_x683;
+    logic [8:0] dot;
     logic       hs, vs, de;
     logic       in_pic;
     logic [1:0] hs_d, vs_d, de_d, pic_d;
@@ -38,11 +44,24 @@ module hdmi_scan (
     assign in_pic = (drawX >= 10'd64) && (drawX < 10'd576) && (drawY < 10'd480);
     assign px     = drawX - 10'd64;
 
+    assign fb_line = drawY[8:1];
+
+    //px * 2 / 3 is the same as px * 683 / 1024 for every px below 512
+    assign px_x683 = px * 10'd683;
+
+    always_comb begin
+        case (fb_mode)
+            2'd0:    dot = px[9:1];
+            2'd1:    dot = px_x683[18:10];
+            default: dot = px[8:0];
+        endcase
+    end
+
     always_comb begin
         if (in_pic)
-            fb_addr = {drawY[8:1], px[8:1]};
+            fb_addr = {drawY[8:1], dot};
         else
-            fb_addr = 16'd0;
+            fb_addr = 17'd0;
     end
 
     //frame buffer data is 2 clocks late so delay everything else too

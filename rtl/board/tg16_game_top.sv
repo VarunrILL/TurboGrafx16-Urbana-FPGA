@@ -317,7 +317,9 @@ module tg16_game_top (
 
     //vce
     logic        fb_we;
-    logic [15:0] fb_waddr, fb_raddr;
+    logic [16:0] fb_waddr, fb_raddr;
+    logic [7:0]  fb_rline;
+    logic [1:0]  fb_wmode, fb_rmode;
     logic [8:0]  fb_wdata, fb_rdata;
 
     tg16_vce vce (
@@ -336,7 +338,8 @@ module tg16_game_top (
         .vdc_pixel (vdc_pixel),
         .fb_we   (fb_we),
         .fb_addr (fb_waddr),
-        .fb_data (fb_wdata)
+        .fb_data (fb_wdata),
+        .fb_mode (fb_wmode)
     );
 
     framebuffer fb (
@@ -344,9 +347,12 @@ module tg16_game_top (
         .we    (fb_we),
         .waddr (fb_waddr),
         .wdata (fb_wdata),
+        .wmode (fb_wmode),
         .rclk  (clk_pix),
         .raddr (fb_raddr),
-        .rdata (fb_rdata)
+        .rdata (fb_rdata),
+        .rline (fb_rline),
+        .rmode (fb_rmode)
     );
 
     //hdmi
@@ -358,6 +364,8 @@ module tg16_game_top (
         .reset   (pix_reset),
         .fb_addr (fb_raddr),
         .fb_data (fb_rdata),
+        .fb_line (fb_rline),
+        .fb_mode (fb_rmode),
         .red     (red),
         .green   (green),
         .blue    (blue),
@@ -388,13 +396,48 @@ module tg16_game_top (
     );
 
     //hex displays
-    logic [15:0] hex_b_value;
-    assign hex_b_value = sw_sync[1] ? {reg_a, reg_p} : {1'b0, slot, miss_frame};
+    //debug with SW5 up: hex A = reset vector the loader wrote into ddr3 (slot 0)
+    //hex B = reset vector the cpu read back, both should be the game's vector (E000 for bomberman)
+    //dEAd on hex A means the loader never wrote that line
+    logic        vec_grab;
+    logic [15:0] vec_wr, vec_wr_s, vec_rd, hex_a_value, hex_b_value;
+    logic        dbg_sw;
+
+    always_ff @(posedge ui_clk) begin
+        if (ui_rst) begin
+            vec_grab <= 1'b0;
+            vec_wr   <= 16'hDEAD;
+        end
+        else begin
+            //line $1FF0 of slot 0 is ddr3 word $FF8, its first beat holds bytes $1FF8 to $1FFF
+            if (!ram_init_done && ld_en && app_rdy && ld_cmd == 3'b000 && ld_addr == 27'h0000FF8)
+                vec_grab <= 1'b1;
+            if (vec_grab && app_wdf_wren && app_wdf_rdy) begin
+                vec_wr   <= app_wdf_data[63:48];
+                vec_grab <= 1'b0;
+            end
+        end
+    end
+
+    cdc_sync #(.WIDTH(16)) u_sync_vec (.clk(clk_cpu), .d(vec_wr), .q(vec_wr_s));
+    cdc_sync #(.WIDTH(1))  u_sync_dbg (.clk(clk_cpu), .d(SW[5]), .q(dbg_sw));
+
+    always_ff @(posedge clk_cpu) begin
+        if (bus_stb && bus_rd && cs_rom && bus_addr[19:1] == 19'h00FFF) begin
+            if (bus_addr[0])
+                vec_rd[15:8] <= rom_din;
+            else
+                vec_rd[7:0]  <= rom_din;
+        end
+    end
+
+    assign hex_a_value = dbg_sw ? vec_wr_s : pc;
+    assign hex_b_value = dbg_sw ? vec_rd : sw_sync[1] ? {reg_a, reg_p} : {1'b0, slot, miss_frame};
 
     hex_driver hex_a (
         .clk      (clk_cpu),
         .reset    (cpu_reset),
-        .in       ({pc[15:12], pc[11:8], pc[7:4], pc[3:0]}),
+        .in       ({hex_a_value[15:12], hex_a_value[11:8], hex_a_value[7:4], hex_a_value[3:0]}),
         .hex_seg  (hex_segA),
         .hex_grid (hex_gridA)
     );

@@ -6,7 +6,7 @@ module vce_pixel (
 
     //from the timing and the pixel source
     input  logic        we_in,
-    input  logic [15:0] addr_in,
+    input  logic [16:0] addr_in,
     input  logic [8:0]  index_in,
 
     //palette lookup in vce_regs
@@ -15,7 +15,7 @@ module vce_pixel (
 
     //frame buffer write port
     output logic        fb_we,
-    output logic [15:0] fb_addr,
+    output logic [16:0] fb_addr,
     output logic [8:0]  fb_data
 );
 
@@ -25,7 +25,7 @@ module vce_pixel (
     always_ff @(posedge clk) begin
         if (reset) begin
             fb_we   <= 1'b0;
-            fb_addr <= 16'd0;
+            fb_addr <= 17'd0;
         end
         else begin
             fb_we   <= we_in;
