@@ -6,6 +6,8 @@
 module tg16_game_top (
     input  logic        Clk,
     input  logic        reset_rtl_0,
+    input  logic        btn_vol_down,      //BTN1
+    input  logic        btn_vol_up,        //BTN2
 
     //usb
     input  logic [0:0]  gpio_usb_int_tri_i,
@@ -56,7 +58,11 @@ module tg16_game_top (
     output logic        sd_sclk,
     output logic        sd_mosi,
     output logic        sd_cs,
-    input  logic        sd_miso
+    input  logic        sd_miso,
+
+    //audio jack, one 1 bit pin per side
+    output logic        spk_l,
+    output logic        spk_r
 );
 
     logic reset_ah;
@@ -255,7 +261,7 @@ module tg16_game_top (
     logic [20:0] bus_addr;
     logic [7:0]  bus_dout, ext_din, vce_dout, vdc_dout;
     logic        bus_rd, bus_we, bus_stb, cs_vce, cs_vdc, vdc_irq;
-    logic        cs_rom, rom_rdy;
+    logic        cs_rom, rom_rdy, cs_psg;
     logic [7:0]  rom_din;
     logic [15:0] pc;
     logic        dot_en, hsync_n, vsync_n;
@@ -278,7 +284,7 @@ module tg16_game_top (
         .bus_stb   (bus_stb),
         .cs_vdc    (cs_vdc),
         .cs_vce    (cs_vce),
-        .cs_psg    (),
+        .cs_psg    (cs_psg),
         .ext_din   (ext_din),
         .irq1      (vdc_irq),
         .ce_7m     (),
@@ -299,6 +305,89 @@ module tg16_game_top (
         .io_out    (),
         .dbg_port0 (),
         .dbg_port1 ()
+    );
+
+    //sound: psg on the cpu bus, then one sigma delta dac per side, SW6 up = mute
+    logic signed [15:0] psg_l, psg_r;
+    logic               mute;
+
+    tg16_psg u_psg (
+        .clk   (clk_cpu),
+        .reset (cpu_reset),
+        .cs    (cs_psg),
+        .we    (bus_we),
+        .stb   (bus_stb),
+        .addr  (bus_addr[3:0]),
+        .din   (bus_dout),
+        .left  (psg_l),
+        .right (psg_r)
+    );
+
+    cdc_sync #(.WIDTH(1)) u_sync_mute (.clk(clk_cpu), .d(SW[6]), .q(mute));
+
+    //volume buttons: BTN1 down, BTN2 up, 8 levels, starts at 5
+    //the buttons are looked at every 2^19 clocks (12 ms) so a bouncing press counts once
+    logic [1:0]  btn_s, btn_q, btn_prev;
+    logic [18:0] btn_timer;
+    logic [2:0]  vol;
+    logic [26:0] vol_show;
+
+    cdc_sync #(.WIDTH(2)) u_sync_btn (.clk(clk_cpu), .d({btn_vol_up, btn_vol_down}), .q(btn_s));
+
+    always_ff @(posedge clk_cpu) begin
+        if (!locked) begin
+            btn_timer <= 19'd0;
+            btn_q     <= 2'b00;
+            btn_prev  <= 2'b00;
+            vol       <= 3'd4;
+            vol_show  <= 27'd0;
+        end
+        else begin
+            btn_timer <= btn_timer + 19'd1;
+            if (btn_timer == 19'd0) begin
+                btn_prev <= btn_q;
+                btn_q    <= btn_s;
+            end
+
+            //a new press, count it once
+            if (btn_timer == 19'd1) begin
+                if (btn_q[0] && !btn_prev[0] && vol != 3'd0) begin
+                    vol      <= vol - 3'd1;
+                    vol_show <= 27'd87_000_000;
+                end
+                else if (btn_q[1] && !btn_prev[1] && vol != 3'd7) begin
+                    vol      <= vol + 3'd1;
+                    vol_show <= 27'd87_000_000;
+                end
+                else if (btn_q[0] && !btn_prev[0]) begin
+                    vol_show <= 27'd87_000_000;
+                end
+                else if (btn_q[1] && !btn_prev[1]) begin
+                    vol_show <= 27'd87_000_000;
+                end
+            end
+
+            if (vol_show != 27'd0 && btn_timer != 19'd1)
+                vol_show <= vol_show - 27'd1;
+        end
+    end
+
+    psg_dac u_dac_l (
+        .clk    (clk_cpu),
+        .reset  (cpu_reset),
+        .sample (psg_l),
+        .mute   (mute),
+        .vol    (vol),
+        .out    (spk_l)
+    );
+
+    psg_dac u_dac_r (
+        .clk    (clk_cpu),
+        .reset  (cpu_reset),
+        .sample (psg_r),
+        .mute   (mute),
+        .vol    (vol),
+        .out    (spk_r)
     );
 
     //rom through the cache
@@ -470,7 +559,8 @@ module tg16_game_top (
     cdc_sync #(.WIDTH(4))  u_sync_tries (.clk(clk_cpu), .d(ld_tries), .q(ld_tries_s));
 
     assign hex_a_value = !loaded ? ld_prog_s : dbg_sw ? vec_wr_s : pc;
-    assign hex_b_value = !loaded ? {ld_tries_s, 12'h000} : dbg_sw ? vec_rd : sw_sync[1] ? {reg_a, reg_p} : {1'b0, slot, miss_frame};
+    //for 2 s after a volume button, hex B shows the level (0 to 7)
+    assign hex_b_value = !loaded ? {ld_tries_s, 12'h000} : (vol_show != 27'd0) ? {13'd0, vol} : dbg_sw ? vec_rd : sw_sync[1] ? {reg_a, reg_p} : {1'b0, slot, miss_frame};
 
     hex_driver hex_a (
         .clk      (clk_cpu),

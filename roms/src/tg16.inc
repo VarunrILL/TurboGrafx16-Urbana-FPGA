@@ -20,3 +20,15 @@ VCE_DATA_HI     = $0405
 VDC_AR          = $0000         ; write: register number, read: status
 VDC_LO          = $0002         ; low byte of the selected register
 VDC_HI          = $0003         ; high byte, writing it does the action
+
+; psg, registers 2 to 7 act on the channel picked in PSG_CH
+PSG_CH          = $0800         ; channel select 0 to 5
+PSG_MAIN        = $0801         ; main volume, left in 7:4, right in 3:0
+PSG_FLO         = $0802         ; period low 8 bits
+PSG_FHI         = $0803         ; period high 4 bits
+PSG_CTRL        = $0804         ; bit7 on, bit6 dda, 4:0 volume
+PSG_BAL         = $0805         ; channel volume, left in 7:4, right in 3:0
+PSG_WAVE        = $0806         ; waveform sample, or the dda value
+PSG_NOISE       = $0807         ; channels 4 and 5: bit7 on, 4:0 rate
+PSG_LFOF        = $0808         ; lfo speed
+PSG_LFOC        = $0809         ; lfo mode

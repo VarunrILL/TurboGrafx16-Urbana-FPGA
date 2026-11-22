@@ -147,6 +147,14 @@ set_property -dict {PACKAGE_PIN N18 IOSTANDARD LVCMOS33} [get_ports sd_cs]
 set_property -dict {PACKAGE_PIN P17 IOSTANDARD LVCMOS33} [get_ports sd_mosi]
 set_property -dict {PACKAGE_PIN P18 IOSTANDARD LVCMOS33} [get_ports sd_sclk]
 
+# audio jack (Urbana schematic: SPKL on B13, SPKR on B14)
+set_property -dict {PACKAGE_PIN B13 IOSTANDARD LVCMOS33} [get_ports spk_l]
+set_property -dict {PACKAGE_PIN B14 IOSTANDARD LVCMOS33} [get_ports spk_r]
+
+# volume buttons (Urbana schematic: BTN1 on J1, BTN2 on G2, bank 35 like BTN0)
+set_property -dict {PACKAGE_PIN J1 IOSTANDARD LVCMOS25} [get_ports btn_vol_down]
+set_property -dict {PACKAGE_PIN G2 IOSTANDARD LVCMOS25} [get_ports btn_vol_up]
+
 # clocks from the board clock (mb_block) and clocks from the MIG's own input (C1 / B1)
 # come from different oscillators, they only talk through cdc_sync (rom_cache / ddr3_rom_port)
 set_clock_groups -asynchronous \
