@@ -1,28 +1,26 @@
-//------------------------------------------------------------------------------
-// cdc_sync.sv
-//
-// Two flip-flop synchronizer for slow signals that cross into another clock
-// domain (switches, and the joypad byte written by the MicroBlaze at 100 MHz
-// that is read by the CPU side at 42.95 MHz).
-//------------------------------------------------------------------------------
 `timescale 1ns / 1ps
 
+//cdc sync
+//two flip flops in a row for a slow signal coming from another clock
+//used for switches and for the joypad byte from the microblaze
+
 module cdc_sync #(
-    parameter int WIDTH = 1
+    parameter WIDTH = 1                  //how many bits
 ) (
-    input  logic             clk,       // destination clock
-    input  logic [WIDTH-1:0] d,
-    output logic [WIDTH-1:0] q
+    input  logic             clk,        //clock of the side that reads it
+    input  logic [WIDTH-1:0] d,          //signal from the other clock
+    output logic [WIDTH-1:0] q           //safe to use on clk
 );
 
-    (* ASYNC_REG = "TRUE" *) logic [WIDTH-1:0] meta;
-    (* ASYNC_REG = "TRUE" *) logic [WIDTH-1:0] sync;
+    //ASYNC_REG tells vivado to put these two flops right next to each other
+    (* ASYNC_REG = "TRUE" *) logic [WIDTH-1:0] meta;   //first flop, can be unstable
+    (* ASYNC_REG = "TRUE" *) logic [WIDTH-1:0] sync;   //second flop, stable
 
     always_ff @(posedge clk) begin
-        meta <= d;
-        sync <= meta;
+        meta <= d;       //catch the signal
+        sync <= meta;    //give it a clock to settle
     end
 
-    assign q = sync;
+    assign q = sync;     //output the settled value
 
 endmodule

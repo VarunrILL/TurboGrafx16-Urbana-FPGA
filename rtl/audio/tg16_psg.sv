@@ -1,131 +1,176 @@
 `timescale 1ns / 1ps
 
-//huc6280 psg, 6 channels
-//registers at $0800 to $0809 (only addr[3:0] used), all write only
-//runs on clk_cpu, the psg clock is clk_cpu / 12 (3.58 MHz on a real console)
-//left and right come out as signed 16 bit samples, updated every psg clock
+//tg16 psg
+//the sound chip inside the huc6280, it has 6 channels
+//registers are at $0800 to $0809 and the cpu can only write them
+//the psg clock is clk / 12 which is about 3.58 MHz like the real console
+//left and right are signed 16 bit samples
+
 module tg16_psg (
-    input  logic               clk,
-    input  logic               reset,
+    input  logic               clk,     //cpu clock
+    input  logic               reset,   //reset
 
     //cpu bus
-    input  logic               cs,
-    input  logic               we,
-    input  logic               stb,
-    input  logic [3:0]         addr,
-    input  logic [7:0]         din,
+    input  logic               cs,      //cpu is talking to the psg
+    input  logic               we,      //write
+    input  logic               stb,     //one clock strobe for the access
+    input  logic [3:0]         addr,    //register number
+    input  logic [7:0]         din,     //data from the cpu
 
     //sound out
-    output logic signed [15:0] left,
-    output logic signed [15:0] right
+    output logic signed [15:0] left,    //left speaker
+    output logic signed [15:0] right    //right speaker
 );
 
-    //psg clock enable, 1 out of every 12 clocks
+    //psg clock enable
+    //count 0 to 11 and pulse psg_ce on 11
     logic [3:0] div;
     logic       psg_ce;
 
     always_ff @(posedge clk) begin
         if (reset)
-            div <= 4'd0;
+            div <= 4'd0;              //start at 0
         else if (div == 4'd11)
-            div <= 4'd0;
+            div <= 4'd0;              //wrap after 11
         else
-            div <= div + 4'd1;
+            div <= div + 4'd1;        //count up
     end
 
-    assign psg_ce = (div == 4'd11);
+    assign psg_ce = (div == 4'd11);   //one pulse every 12 clocks
 
-    //registers
-    logic [2:0]  sel;
-    logic [7:0]  main_bal;
-    logic [7:0]  lfo_freq;
-    logic [7:0]  lfo_ctrl;
+    //registers that are shared by all channels
+    logic [2:0]  sel;        //$0800 which channel the cpu is writing
+    logic [7:0]  main_bal;   //$0801 main volume, left in 7:4 and right in 3:0
+    logic [7:0]  lfo_freq;   //$0808 lfo speed
+    logic [7:0]  lfo_ctrl;   //$0809 lfo mode
 
-    logic [11:0] freq      [0:5];
-    logic [7:0]  ctrl      [0:5];
-    logic [7:0]  bal       [0:5];
-    logic [4:0]  dda       [0:5];
-    logic [7:0]  noise_ctl [0:5];
+    //registers for each channel
+    logic [11:0] freq      [0:5];   //$0802 and $0803 period
+    logic [7:0]  ctrl      [0:5];   //$0804 bit 7 on, bit 6 dda, 4:0 volume
+    logic [7:0]  bal       [0:5];   //$0805 channel volume left and right
+    logic [4:0]  dda       [0:5];   //last value written in dda mode
+    logic [7:0]  noise_ctl [0:5];   //$0807 noise on and noise speed
 
-    //waveforms, channel n uses wave[n*32] to wave[n*32+31]
+    //waveform memory
+    //channel 0 uses 0 to 31, channel 1 uses 32 to 63 and so on
     logic [4:0]  wave [0:191];
 
-    //per channel play state
-    logic [4:0]         idx   [0:5];
-    logic signed [20:0] tick  [0:5];
+    //play state for each channel
+    logic [4:0]         idx  [0:5];   //which of the 32 samples is playing
+    logic signed [20:0] tick [0:5];   //counts down to the next sample
 
     //noise for channels 4 and 5
-    logic [17:0]        seed4, seed5;
-    logic signed [11:0] ncnt4, ncnt5;
+    logic [17:0]        seed4, seed5;   //shift registers that make the noise
+    logic signed [11:0] ncnt4, ncnt5;   //counts down to the next shift
 
+    //cpu write strobe
     logic wr;
     assign wr = cs && we && stb;
 
-    //volume table, 1.5 dB per step, 31 = silent
-    function automatic logic [8:0] vol_level(input logic [4:0] a);
-        case (a)
-            5'd0:  vol_level = 9'd341;
-            5'd1:  vol_level = 9'd287;
-            5'd2:  vol_level = 9'd241;
-            5'd3:  vol_level = 9'd203;
-            5'd4:  vol_level = 9'd171;
-            5'd5:  vol_level = 9'd143;
-            5'd6:  vol_level = 9'd121;
-            5'd7:  vol_level = 9'd101;
-            5'd8:  vol_level = 9'd85;
-            5'd9:  vol_level = 9'd72;
-            5'd10: vol_level = 9'd60;
-            5'd11: vol_level = 9'd51;
-            5'd12: vol_level = 9'd42;
-            5'd13: vol_level = 9'd36;
-            5'd14: vol_level = 9'd30;
-            5'd15: vol_level = 9'd25;
-            5'd16: vol_level = 9'd21;
-            5'd17: vol_level = 9'd18;
-            5'd18: vol_level = 9'd15;
-            5'd19: vol_level = 9'd12;
-            5'd20: vol_level = 9'd10;
-            5'd21: vol_level = 9'd9;
-            5'd22: vol_level = 9'd7;
-            5'd23: vol_level = 9'd6;
-            5'd24: vol_level = 9'd5;
-            5'd25: vol_level = 9'd4;
-            5'd26: vol_level = 9'd3;
-            5'd27: vol_level = 9'd3;
-            5'd28: vol_level = 9'd2;
-            5'd29: vol_level = 9'd2;
-            5'd30: vol_level = 9'd1;
-            default: vol_level = 9'd0;
-        endcase
-    endfunction
+    //volume table
+    //each step is 1.5 dB quieter, 31 is silent
+    logic [8:0] vol_table [0:31];
 
-    //4 bit balance to 0..31 (0 stays 0, n becomes 2n+1)
-    function automatic logic [4:0] spread(input logic [3:0] n);
-        if (n == 4'd0)
-            spread = 5'd0;
-        else
-            spread = {n, 1'b1};
-    endfunction
+    assign vol_table[0]  = 9'd341;
+    assign vol_table[1]  = 9'd287;
+    assign vol_table[2]  = 9'd241;
+    assign vol_table[3]  = 9'd203;
+    assign vol_table[4]  = 9'd171;
+    assign vol_table[5]  = 9'd143;
+    assign vol_table[6]  = 9'd121;
+    assign vol_table[7]  = 9'd101;
+    assign vol_table[8]  = 9'd85;
+    assign vol_table[9]  = 9'd72;
+    assign vol_table[10] = 9'd60;
+    assign vol_table[11] = 9'd51;
+    assign vol_table[12] = 9'd42;
+    assign vol_table[13] = 9'd36;
+    assign vol_table[14] = 9'd30;
+    assign vol_table[15] = 9'd25;
+    assign vol_table[16] = 9'd21;
+    assign vol_table[17] = 9'd18;
+    assign vol_table[18] = 9'd15;
+    assign vol_table[19] = 9'd12;
+    assign vol_table[20] = 9'd10;
+    assign vol_table[21] = 9'd9;
+    assign vol_table[22] = 9'd7;
+    assign vol_table[23] = 9'd6;
+    assign vol_table[24] = 9'd5;
+    assign vol_table[25] = 9'd4;
+    assign vol_table[26] = 9'd3;
+    assign vol_table[27] = 9'd3;
+    assign vol_table[28] = 9'd2;
+    assign vol_table[29] = 9'd2;
+    assign vol_table[30] = 9'd1;
+    assign vol_table[31] = 9'd0;
 
-    //attenuation steps for one side, clamped at 31
-    function automatic logic [4:0] atten(input logic [3:0] main_n, input logic [4:0] vol, input logic [3:0] bal_n);
-        logic [6:0] sum;
-        sum = 7'd93 - {2'd0, spread(main_n)} - {2'd0, vol} - {2'd0, spread(bal_n)};
-        if (sum > 7'd31)
-            atten = 5'd31;
-        else
-            atten = sum[4:0];
-    endfunction
+    //period of each channel
+    //a period of 0 plays like 4096
+    logic signed [20:0] per [0:5];
 
-    //period with 0 meaning 4096
-    function automatic logic signed [20:0] period(input logic [11:0] f);
-        if (f == 12'd0)
-            period = 21'sd4096;
+    always_comb begin
+        for (int i = 0; i < 6; i++) begin
+            if (freq[i] == 12'd0)
+                per[i] = 21'sd4096;                 //0 means the lowest note
+            else
+                per[i] = $signed({9'd0, freq[i]});  //normal period
+        end
+    end
+
+    //turn the 4 bit volumes into 0 to 31
+    //0 stays 0 and n becomes 2n + 1
+    logic [4:0] main_l5, main_r5;      //main volume left and right
+    logic [4:0] bal_l5 [0:5];          //channel volume left
+    logic [4:0] bal_r5 [0:5];          //channel volume right
+
+    always_comb begin
+        //main left
+        if (main_bal[7:4] == 4'd0)
+            main_l5 = 5'd0;
         else
-            period = $signed({9'd0, f});
-    endfunction
+            main_l5 = {main_bal[7:4], 1'b1};
+        //main right
+        if (main_bal[3:0] == 4'd0)
+            main_r5 = 5'd0;
+        else
+            main_r5 = {main_bal[3:0], 1'b1};
+        //each channel
+        for (int i = 0; i < 6; i++) begin
+            if (bal[i][7:4] == 4'd0)
+                bal_l5[i] = 5'd0;
+            else
+                bal_l5[i] = {bal[i][7:4], 1'b1};
+            if (bal[i][3:0] == 4'd0)
+                bal_r5[i] = 5'd0;
+            else
+                bal_r5[i] = {bal[i][3:0], 1'b1};
+        end
+    end
+
+    //how many 1.5 dB steps quieter each side is
+    //93 minus the three volumes, anything above 31 is silent
+    logic [6:0] sum_att_l [0:5];
+    logic [6:0] sum_att_r [0:5];
+    logic [4:0] att_l [0:5];
+    logic [4:0] att_r [0:5];
+
+    always_comb begin
+        for (int i = 0; i < 6; i++) begin
+            sum_att_l[i] = 7'd93 - {2'd0, main_l5} - {2'd0, ctrl[i][4:0]} - {2'd0, bal_l5[i]};   //left steps
+            sum_att_r[i] = 7'd93 - {2'd0, main_r5} - {2'd0, ctrl[i][4:0]} - {2'd0, bal_r5[i]};   //right steps
+            if (sum_att_l[i] > 7'd31)
+                att_l[i] = 5'd31;                 //too quiet, silent
+            else
+                att_l[i] = sum_att_l[i][4:0];
+            if (sum_att_r[i] > 7'd31)
+                att_r[i] = 5'd31;
+            else
+                att_r[i] = sum_att_r[i][4:0];
+        end
+    end
 
     //lfo
+    //channel 1 bends the pitch of channel 0
     logic        lfo_on;
     logic [1:0]  lfo_mode;
     logic [4:0]  lfo_data;
@@ -133,30 +178,38 @@ module tg16_psg (
     logic signed [20:0] ch0_step;
     logic signed [20:0] ch1_step;
 
-    assign lfo_mode = lfo_ctrl[1:0];
+    assign lfo_mode = lfo_ctrl[1:0];               //mode 0 is off
     assign lfo_on   = (lfo_mode != 2'd0);
-    assign lfo_data = wave[{3'd1, 5'd0} + {3'd0, idx[1]}];
+    assign lfo_data = wave[32 + idx[1]];           //sample channel 1 is on
 
-    //channel 1 sample, minus 16, shifted by 0, 2 or 4
+    //channel 1 sample minus 16, then shift by 0, 2 or 4
     always_comb begin
-        lfo_add = $signed({16'd0, lfo_data}) - 21'sd16;
+        lfo_add = $signed({16'd0, lfo_data}) - 21'sd16;   //center it on 0
         if (lfo_mode == 2'd2)
-            lfo_add = lfo_add <<< 2;
+            lfo_add = lfo_add <<< 2;                       //times 4
         else if (lfo_mode == 2'd3)
-            lfo_add = lfo_add <<< 4;
+            lfo_add = lfo_add <<< 4;                       //times 16
     end
 
-    assign ch0_step = lfo_on ? period(freq[0]) + lfo_add : period(freq[0]);
-    assign ch1_step = period(freq[1]) * $signed({13'd0, lfo_freq});
+    //channel 0 period with the lfo added
+    always_comb begin
+        if (lfo_on)
+            ch0_step = per[0] + lfo_add;
+        else
+            ch0_step = per[0];
+    end
 
-    //register writes and the play state
+    //channel 1 runs slower when it is the lfo
+    assign ch1_step = per[1] * $signed({13'd0, lfo_freq});
+
+    //register writes and playing the channels
     always_ff @(posedge clk) begin
         if (reset) begin
             sel      <= 3'd0;
             main_bal <= 8'd0;
             lfo_freq <= 8'd0;
             lfo_ctrl <= 8'd0;
-            seed4    <= 18'd1;
+            seed4    <= 18'd1;     //noise can not start at 0
             seed5    <= 18'd1;
             ncnt4    <= 12'sd0;
             ncnt5    <= 12'sd0;
@@ -171,23 +224,25 @@ module tg16_psg (
             end
         end
         else begin
-            //play, one step per psg clock
+            //one step every psg clock
             if (psg_ce) begin
-                //channels 2 to 5, and 0 and 1 without the lfo
+                //normal channels
+                //skips dda, noise, and channels 0 and 1 when the lfo is on
                 for (int i = 0; i < 6; i++) begin
                     if (ctrl[i][7] && !ctrl[i][6] && !(i >= 4 && noise_ctl[i][7]) && !(lfo_on && i < 2)) begin
                         if (tick[i] <= 21'sd1) begin
-                            tick[i] <= period(freq[i]);
-                            idx[i]  <= idx[i] + 5'd1;
+                            tick[i] <= per[i];             //reload the counter
+                            idx[i]  <= idx[i] + 5'd1;      //next sample
                         end
                         else begin
-                            tick[i] <= tick[i] - 21'sd1;
+                            tick[i] <= tick[i] - 21'sd1;   //count down
                         end
                     end
                 end
 
-                //lfo: channel 0 pitch moved by channel 1, channel 1 runs slow
+                //lfo mode
                 if (lfo_on && ctrl[0][7] && !ctrl[0][6]) begin
+                    //channel 0 uses the bent period
                     if (tick[0] <= 21'sd1) begin
                         tick[0] <= ch0_step;
                         idx[0]  <= idx[0] + 5'd1;
@@ -196,6 +251,7 @@ module tg16_psg (
                         tick[0] <= tick[0] - 21'sd1;
                     end
 
+                    //channel 1 steps slowly, bit 7 of $0809 holds it at 0
                     if (lfo_ctrl[7]) begin
                         idx[1] <= 5'd0;
                     end
@@ -208,17 +264,19 @@ module tg16_psg (
                     end
                 end
 
-                //noise, shift every 64 * (31 - n) psg clocks
+                //noise on channel 4
+                //shift every 64 times (31 minus n) psg clocks
                 if (ctrl[4][7] && noise_ctl[4][7]) begin
                     if (ncnt4 <= 12'sd1) begin
-                        ncnt4 <= $signed({1'b0, ~noise_ctl[4][4:0], 6'd0});
-                        seed4 <= {seed4[0] ^ seed4[1] ^ seed4[11] ^ seed4[12] ^ seed4[17], seed4[17:1]};
+                        ncnt4 <= $signed({1'b0, ~noise_ctl[4][4:0], 6'd0});   //64 times (31 minus n)
+                        seed4 <= {seed4[0] ^ seed4[1] ^ seed4[11] ^ seed4[12] ^ seed4[17], seed4[17:1]};   //shift with taps
                     end
                     else begin
                         ncnt4 <= ncnt4 - 12'sd1;
                     end
                 end
 
+                //noise on channel 5, same as channel 4
                 if (ctrl[5][7] && noise_ctl[5][7]) begin
                     if (ncnt5 <= 12'sd1) begin
                         ncnt5 <= $signed({1'b0, ~noise_ctl[5][4:0], 6'd0});
@@ -230,74 +288,80 @@ module tg16_psg (
                 end
             end
 
-            //cpu writes, these win over the play state
+            //cpu writes, these come after so they win
             if (wr) begin
-                case (addr)
-                    4'h0: sel      <= din[2:0];
-                    4'h1: main_bal <= din;
-                    4'h8: lfo_freq <= din;
-                    4'h9: lfo_ctrl <= din;
-                    default: ;
-                endcase
+                //shared registers
+                if (addr == 4'h0)
+                    sel <= din[2:0];
+                if (addr == 4'h1)
+                    main_bal <= din;
+                if (addr == 4'h8)
+                    lfo_freq <= din;
+                if (addr == 4'h9)
+                    lfo_ctrl <= din;
 
+                //channel registers, only channels 0 to 5 exist
                 if (sel <= 3'd5) begin
-                    case (addr)
-                        4'h2: freq[sel][7:0]  <= din;
-                        4'h3: freq[sel][11:8] <= din[3:0];
-                        4'h4: begin
-                            //dda going from 1 to 0 resets the waveform index
-                            if (ctrl[sel][6] && !din[6])
-                                idx[sel] <= 5'd0;
-                            //channel turning on restarts its counter
-                            if (!ctrl[sel][7] && din[7])
-                                tick[sel] <= $signed({9'd0, freq[sel]});
-                            ctrl[sel] <= din;
+                    if (addr == 4'h2)
+                        freq[sel][7:0] <= din;            //low 8 bits of the period
+                    if (addr == 4'h3)
+                        freq[sel][11:8] <= din[3:0];      //high 4 bits of the period
+                    if (addr == 4'h4) begin
+                        //dda going from 1 to 0 resets the waveform index
+                        if (ctrl[sel][6] && !din[6])
+                            idx[sel] <= 5'd0;
+                        //channel turning on restarts its counter
+                        if (!ctrl[sel][7] && din[7])
+                            tick[sel] <= $signed({9'd0, freq[sel]});
+                        ctrl[sel] <= din;
+                    end
+                    if (addr == 4'h5)
+                        bal[sel] <= din;
+                    if (addr == 4'h6) begin
+                        if (ctrl[sel][6]) begin
+                            dda[sel] <= din[4:0];          //dda mode plays this value
                         end
-                        4'h5: bal[sel] <= din;
-                        4'h6: begin
-                            if (ctrl[sel][6]) begin
-                                dda[sel] <= din[4:0];
-                            end
-                            else begin
-                                //the index only moves while the channel is off
-                                if (!ctrl[sel][7])
-                                    idx[sel] <= idx[sel] + 5'd1;
-                            end
+                        else begin
+                            //index only moves while the channel is off
+                            if (!ctrl[sel][7])
+                                idx[sel] <= idx[sel] + 5'd1;
                         end
-                        4'h7: noise_ctl[sel] <= din;
-                        default: ;
-                    endcase
+                    end
+                    if (addr == 4'h7)
+                        noise_ctl[sel] <= din;
                 end
             end
         end
     end
 
-    //waveform ram writes
+    //waveform memory writes
+    //not in dda mode, goes to the slot idx points at
     always_ff @(posedge clk) begin
         if (wr && addr == 4'h6 && sel <= 3'd5 && !ctrl[sel][6])
-            wave[{sel, 5'd0} + {3'd0, idx[sel]}] <= din[4:0];
+            wave[sel * 32 + idx[sel]] <= din[4:0];
     end
 
-    //sample each channel plays right now
+    //sample each channel is playing right now
     logic [4:0] smp [0:5];
 
     always_comb begin
         for (int i = 0; i < 6; i++) begin
             if (i == 4 && noise_ctl[4][7])
-                smp[i] = seed4[0] ? 5'd31 : 5'd0;
+                smp[i] = seed4[0] ? 5'd31 : 5'd0;    //noise is all high or all low
             else if (i == 5 && noise_ctl[5][7])
                 smp[i] = seed5[0] ? 5'd31 : 5'd0;
             else if (ctrl[i][6])
-                smp[i] = dda[i];
+                smp[i] = dda[i];                     //dda value
             else
-                smp[i] = wave[(i * 32) + idx[i]];
+                smp[i] = wave[i * 32 + idx[i]];      //waveform sample
         end
     end
 
-    //stage 1: latch each channel's sample and levels every psg clock
-    logic signed [5:0] s_q   [0:5];
-    logic [8:0]        lev_l [0:5];
-    logic [8:0]        lev_r [0:5];
+    //stage 1
+    //every psg clock save the sample and the volume of each side
+    logic signed [5:0] s_q   [0:5];   //sample minus 16
+    logic [8:0]        lev_l [0:5];   //left volume
+    logic [8:0]        lev_r [0:5];   //right volume
 
     always_ff @(posedge clk) begin
         if (reset) begin
@@ -310,12 +374,12 @@ module tg16_psg (
         else if (psg_ce) begin
             for (int i = 0; i < 6; i++) begin
                 if (ctrl[i][7]) begin
-                    s_q[i]   <= $signed({1'b0, smp[i]}) - 6'sd16;
-                    lev_l[i] <= vol_level(atten(main_bal[7:4], ctrl[i][4:0], bal[i][7:4]));
-                    lev_r[i] <= vol_level(atten(main_bal[3:0], ctrl[i][4:0], bal[i][3:0]));
+                    s_q[i]   <= $signed({1'b0, smp[i]}) - 6'sd16;   //16 is the middle
+                    lev_l[i] <= vol_table[att_l[i]];
+                    lev_r[i] <= vol_table[att_r[i]];
                 end
                 else begin
-                    s_q[i]   <= 6'sd0;
+                    s_q[i]   <= 6'sd0;    //channel off is silent
                     lev_l[i] <= 9'd0;
                     lev_r[i] <= 9'd0;
                 end
@@ -323,7 +387,8 @@ module tg16_psg (
         end
     end
 
-    //stage 2: multiply and add up the six channels
+    //stage 2
+    //multiply each sample by its volume and add the 6 channels
     logic signed [15:0] sum_l, sum_r;
 
     always_comb begin
@@ -335,6 +400,7 @@ module tg16_psg (
         end
     end
 
+    //register the output
     always_ff @(posedge clk) begin
         if (reset) begin
             left  <= 16'sd0;

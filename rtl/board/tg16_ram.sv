@@ -1,32 +1,32 @@
-//------------------------------------------------------------------------------
-// tg16_ram.sv
-//
-// 8 KB work RAM of the console (physical banks $F8-$FB).
-// Written so Vivado infers a block RAM: synchronous write, registered read.
-//------------------------------------------------------------------------------
 `timescale 1ns / 1ps
+
+//tg16 ram
+//8 KB work ram of the console (banks $F8 to $FB)
+//written this way so vivado makes a block ram
+
 module tg16_ram #(
-    parameter int ADDR_W = 13           // 2^13 = 8192 bytes
+    parameter ADDR_W = 13                //13 address bits is 8192 bytes
 ) (
-    input  logic              clk,
-    input  logic              we,       // one-clock write enable
-    input  logic [ADDR_W-1:0] addr,
-    input  logic [7:0]        din,
-    output logic [7:0]        dout
+    input  logic              clk,       //cpu clock
+    input  logic              we,        //write enable
+    input  logic [ADDR_W-1:0] addr,      //address
+    input  logic [7:0]        din,       //byte to write
+    output logic [7:0]        dout       //byte read, one clock later
 );
 
-    logic [7:0] mem [2**ADDR_W];
+    logic [7:0] mem [0:2**ADDR_W-1];     //the memory
 
-    // Power-up contents.  Real RAM powers up with garbage; zero is used here so
-    // simulation and hardware start the same way.
+    //start with all zeros so sim and the board match
     initial begin
-        for (int i = 0; i < 2**ADDR_W; i++) mem[i] = 8'h00;
+        for (int i = 0; i < 2**ADDR_W; i++)
+            mem[i] = 8'h00;
     end
 
-    // (plain "always": the array is also written by the initial block above)
+    //plain always because the initial block also writes mem
     always @(posedge clk) begin
-        if (we) mem[addr] <= din;
-        dout <= mem[addr];
+        if (we)
+            mem[addr] <= din;            //write
+        dout <= mem[addr];               //read
     end
 
 endmodule

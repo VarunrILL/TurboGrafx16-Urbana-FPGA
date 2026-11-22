@@ -1,64 +1,80 @@
 `timescale 1ns / 1ps
 
-//background layer, fetched one tile ahead of the dot being drawn
+//vdc bg
+//draws the background layer
+//tiles are fetched one tile ahead of the dot being drawn
+
 module vdc_bg (
-    input  logic        clk,
-    input  logic        reset,
+    input  logic        clk,         //cpu clock
+    input  logic        reset,       //reset
 
-    input  logic        dot_en,
-    input  logic        dot_pic,
-    input  logic        pre_hdw,
-    input  logic        line_latch,
-    input  logic        latch_first,
+    input  logic        dot_en,      //one pulse per dot
+    input  logic        dot_pic,     //dot is inside the picture
+    input  logic        pre_hdw,     //picture starts in 4 dots
+    input  logic        line_latch,  //take the scroll for the next line
+    input  logic        latch_first, //next line is the first one
 
-    input  logic [9:0]  bxr,
-    input  logic [8:0]  byr,
-    input  logic        byr_wr,
-    input  logic [7:0]  mwr,
+    input  logic [9:0]  bxr,         //x scroll
+    input  logic [8:0]  byr,         //y scroll
+    input  logic        byr_wr,      //cpu just wrote byr
+    input  logic [7:0]  mwr,         //memory width register, map size
 
-    //vram port b, background always wins
-    output logic        b_req,
-    output logic [14:0] b_addr,
-    input  logic [15:0] b_rdata,
+    //vram port b, the background always gets it
+    output logic        b_req,       //using port b
+    output logic [14:0] b_addr,      //vram address
+    input  logic [15:0] b_rdata,     //vram data
 
     //{palette, color}, changes right after dot_en
     output logic [7:0]  bg_pix
 );
 
-    logic [8:0]  yscr, v;
-    logic [6:0]  col, fcol;
-    logic [2:0]  fine;
+    //fetch states
+    localparam F_IDLE  = 3'd0;       //nothing to fetch
+    localparam F_BAT   = 3'd1;       //read the map word
+    localparam F_P01   = 3'd2;       //read planes 0 and 1
+    localparam F_P23   = 3'd3;       //read planes 2 and 3
+    localparam F_DONE  = 3'd4;       //save the tile
 
-    logic [3:0]  cur_pal, nxt_pal;
-    logic [15:0] cur_p01, cur_p23, nxt_p01, nxt_p23;
+    logic [8:0]  yscr;               //y scroll for this line
+    logic [8:0]  v;                  //y in the map
+    logic [6:0]  col;                //not used
+    logic [6:0]  fcol;               //map column being fetched
+    logic [2:0]  fine;               //dot inside the tile
 
-    logic [2:0]  fstate;
-    logic        two;
-    logic [3:0]  f_pal;
-    logic [11:0] f_tile;
-    logic [15:0] f_p01;
+    logic [3:0]  cur_pal, nxt_pal;   //palette of this tile and the next
+    logic [15:0] cur_p01, cur_p23;   //planes of this tile
+    logic [15:0] nxt_p01, nxt_p23;   //planes of the next tile
 
-    logic [6:0]  wmask;
-    logic [2:0]  wshift;
-    logic [8:0]  vmask;
-    logic [14:0] bat_addr;
+    logic [2:0]  fstate;             //fetch state
+    logic        two;                //fetching the first two tiles of a line
+    logic [3:0]  f_pal;              //palette being fetched
+    logic [11:0] f_tile;             //tile number being fetched
+    logic [15:0] f_p01;              //planes 0 and 1 being fetched
 
+    logic [8:0]  vmask;              //map height mask
+    logic [14:0] bat_addr;           //address of the map word
+
+    //map is 32, 64 or 128 tiles wide and 32 or 64 tiles tall
+    //map address is {row, column}
     always_comb begin
-        case (mwr[5:4])
-            2'd0:    begin wmask = 7'h1F; wshift = 3'd5; end
-            2'd1:    begin wmask = 7'h3F; wshift = 3'd6; end
-            default: begin wmask = 7'h7F; wshift = 3'd7; end
-        endcase
-        vmask = mwr[6] ? 9'h1FF : 9'h0FF;
+        if (mwr[5:4] == 2'd0)
+            bat_addr = {4'd0, v[8:3], fcol[4:0]};    //32 wide
+        else if (mwr[5:4] == 2'd1)
+            bat_addr = {3'd0, v[8:3], fcol[5:0]};    //64 wide
+        else
+            bat_addr = {2'd0, v[8:3], fcol[6:0]};    //128 wide
+
+        if (mwr[6])
+            vmask = 9'h1FF;                          //64 tall
+        else
+            vmask = 9'h0FF;                          //32 tall
     end
 
-    assign bat_addr = 15'({9'd0, v[8:3]} << wshift) | 15'(fcol & wmask);
-
-    //scroll for the next line is taken at the end of this line's picture (line_latch)
-    //a byr write shows up on the next latched line as byr + 1, like the real vdc,
+    //scroll for the next line is taken at the end of this line (line_latch)
+    //a byr write shows up on the next line as byr + 1 like the real vdc
     //so it does not matter where in the line the cpu wrote it
-    logic       y_pend;
-    logic [9:0] bxr_l;
+    logic       y_pend;              //byr was written this line
+    logic [9:0] bxr_l;               //x scroll for the next line
 
     always_ff @(posedge clk) begin
         if (reset) begin
@@ -70,11 +86,11 @@ module vdc_bg (
             if (line_latch) begin
                 bxr_l <= bxr;
                 if (latch_first)
-                    yscr <= byr;
+                    yscr <= byr;             //first line starts at byr
                 else if (y_pend)
-                    yscr <= byr + 9'd1;
+                    yscr <= byr + 9'd1;      //byr was changed
                 else
-                    yscr <= yscr + 9'd1;
+                    yscr <= yscr + 9'd1;     //next line down
             end
             if (byr_wr)
                 y_pend <= 1'b1;
@@ -83,36 +99,36 @@ module vdc_bg (
         end
     end
 
-    //tile fetch: bat word, planes 0 and 1, planes 2 and 3
+    //vram address for each fetch state
+    //map word, then planes 0 and 1, then planes 2 and 3
     always_comb begin
         b_req  = 1'b0;
         b_addr = 15'd0;
-        case (fstate)
-            3'd1: begin
-                b_req  = 1'b1;
-                b_addr = bat_addr;
-            end
-            3'd2: begin
-                b_req  = 1'b1;
-                b_addr = 15'({b_rdata[11:0], 4'd0} | {12'd0, 1'b0, v[2:0]});
-            end
-            3'd3: begin
-                b_req  = 1'b1;
-                b_addr = 15'({f_tile, 4'd0} | {12'd0, 1'b1, v[2:0]});
-            end
-            default: ;
-        endcase
+        if (fstate == F_BAT) begin
+            b_req  = 1'b1;
+            b_addr = bat_addr;
+        end
+        else if (fstate == F_P01) begin
+            b_req  = 1'b1;
+            b_addr = {b_rdata[10:0], 1'b0, v[2:0]};  //tile * 16 + row
+        end
+        else if (fstate == F_P23) begin
+            b_req  = 1'b1;
+            b_addr = {f_tile[10:0], 1'b1, v[2:0]};   //tile * 16 + 8 + row
+        end
     end
 
+    //color of the dot being drawn
+    //bit 7 of each plane is the left dot
     logic [3:0] color;
     logic [2:0] bit_i;
     assign bit_i = 3'd7 - fine;
-    assign color = {cur_p23[{1'b1, bit_i}], cur_p23[{1'b0, bit_i}],
-                    cur_p01[{1'b1, bit_i}], cur_p01[{1'b0, bit_i}]};
+    //low byte of a plane word is one plane and the high byte is the other
+    assign color = {cur_p23[{1'b1, bit_i}], cur_p23[{1'b0, bit_i}], cur_p01[{1'b1, bit_i}], cur_p01[{1'b0, bit_i}]};
 
     always_ff @(posedge clk) begin
         if (reset) begin
-            fstate  <= 3'd0;
+            fstate  <= F_IDLE;
             two     <= 1'b0;
             v       <= 9'd0;
             col     <= 7'd0;
@@ -131,53 +147,55 @@ module vdc_bg (
         end
         else begin
             //fetch state machine
-            case (fstate)
-                3'd1: fstate <= 3'd2;
-                3'd2: begin
-                    f_pal  <= b_rdata[15:12];
-                    f_tile <= b_rdata[11:0];
-                    fstate <= 3'd3;
+            if (fstate == F_BAT) begin
+                fstate <= F_P01;
+            end
+            else if (fstate == F_P01) begin
+                f_pal  <= b_rdata[15:12];            //map word has the palette
+                f_tile <= b_rdata[11:0];             //and the tile number
+                fstate <= F_P23;
+            end
+            else if (fstate == F_P23) begin
+                f_p01  <= b_rdata;                   //planes 0 and 1
+                fstate <= F_DONE;
+            end
+            else if (fstate == F_DONE) begin
+                if (two) begin
+                    //first tile of the line goes straight to cur
+                    cur_pal <= f_pal;
+                    cur_p01 <= f_p01;
+                    cur_p23 <= b_rdata;
+                    two     <= 1'b0;
+                    fcol    <= fcol + 7'd1;
+                    fstate  <= F_BAT;                //go get the second one
                 end
-                3'd3: begin
-                    f_p01  <= b_rdata;
-                    fstate <= 3'd4;
+                else begin
+                    //tile after this one waits in nxt
+                    nxt_pal <= f_pal;
+                    nxt_p01 <= f_p01;
+                    nxt_p23 <= b_rdata;
+                    fstate  <= F_IDLE;
                 end
-                3'd4: begin
-                    if (two) begin
-                        cur_pal <= f_pal;
-                        cur_p01 <= f_p01;
-                        cur_p23 <= b_rdata;
-                        two     <= 1'b0;
-                        fcol    <= fcol + 7'd1;
-                        fstate  <= 3'd1;
-                    end
-                    else begin
-                        nxt_pal <= f_pal;
-                        nxt_p01 <= f_p01;
-                        nxt_p23 <= b_rdata;
-                        fstate  <= 3'd0;
-                    end
-                end
-                default: ;
-            endcase
+            end
 
-            //start of a line, latch the scroll and get the first two tiles
+            //start of a line, take the scroll and get the first two tiles
             if (pre_hdw) begin
                 v      <= yscr & vmask;
                 fine   <= bxr_l[2:0];
                 fcol   <= bxr_l[9:3];
                 two    <= 1'b1;
-                fstate <= 3'd1;
+                fstate <= F_BAT;
             end
             else if (dot_en && dot_pic) begin
-                bg_pix <= {cur_pal, color};
+                bg_pix <= {cur_pal, color};          //draw a dot
                 fine   <= fine + 3'd1;
                 if (fine == 3'd7) begin
+                    //end of the tile, move to the next one and fetch the one after
                     cur_pal <= nxt_pal;
                     cur_p01 <= nxt_p01;
                     cur_p23 <= nxt_p23;
                     fcol    <= fcol + 7'd1;
-                    fstate  <= 3'd1;
+                    fstate  <= F_BAT;
                 end
             end
         end

@@ -1,76 +1,102 @@
 `timescale 1ns / 1ps
 
-//places the vdc display window inside the vce line and frame
-//a line starts when hsync_n goes high, a frame when vsync_n goes low
+//vdc timing
+//places the vdc picture inside the line and frame made by the vce
+//a line starts when hsync_n goes high
+//a frame starts when vsync_n goes low
+
 module vdc_timing (
-    input  logic        clk,
-    input  logic        reset,
+    input  logic        clk,         //cpu clock
+    input  logic        reset,       //reset
 
-    input  logic        dot_en,
-    input  logic        hsync_n,
-    input  logic        vsync_n,
+    input  logic        dot_en,      //one pulse per dot from the vce
+    input  logic        hsync_n,     //hsync from the vce
+    input  logic        vsync_n,     //vsync from the vce
 
-    input  logic [15:0] hsr,
-    input  logic [15:0] hdr,
-    input  logic [15:0] vpr,
-    input  logic [8:0]  vdw,
-    input  logic [9:0]  rcr,
+    input  logic [15:0] hsr,         //horizontal sync register
+    input  logic [15:0] hdr,         //horizontal display register
+    input  logic [15:0] vpr,         //vertical sync register
+    input  logic [8:0]  vdw,         //vertical display height
+    input  logic [9:0]  rcr,         //raster compare register
 
-    //per dot, valid with dot_en
-    output logic        dot_pic,
-    output logic [9:0]  pic_x,
-    output logic        pre_hdw,
-    output logic        rcr_hit,
+    //per dot, good when dot_en is high
+    output logic        dot_pic,     //dot is inside the picture
+    output logic [9:0]  pic_x,       //x inside the picture
+    output logic        pre_hdw,     //4 dots before the picture, start fetching
+    output logic        rcr_hit,     //raster compare interrupt
 
-    //end of the picture part of a line: scroll and enables for the next line are taken here
+    //end of the picture part of the line
+    //scroll and enables for the next line are taken here
     output logic        line_latch,
-    output logic        latch_first,
+    output logic        latch_first, //next line is the first picture line
 
-    //per line, valid with line_start
-    output logic        line_start,
-    output logic        first_line,
-    output logic        vblank,
-    output logic        next_pic,
-    output logic [9:0]  next_raster,
+    //per line, good when line_start is high
+    output logic        line_start,  //new line
+    output logic        first_line,  //this is the first picture line
+    output logic        vblank,      //picture just ended
+    output logic        next_pic,    //next line is a picture line
+    output logic [9:0]  next_raster, //raster number of the next line
 
-    output logic [9:0]  raster
+    output logic [9:0]  raster       //raster number of this line
 );
 
-    logic        hs_d, vs_d;
-    logic        frame_pend;
-    logic [11:0] hdot, cur_dot;
-    logic [9:0]  lcnt, new_lcnt;
-    logic [9:0]  new_raster;
-    logic        pic_line;
-    logic [9:0]  raster_nx;
-    logic        latched, hdw_hit;
+    logic        hs_d, vs_d;         //syncs last clock, for edges
+    logic        frame_pend;         //vsync came, next line is line 0
+    logic [11:0] hdot;               //dot count in the line
+    logic [11:0] cur_dot;            //dot happening now
+    logic [9:0]  lcnt;               //line count in the frame
+    logic [9:0]  new_lcnt;           //line count after this line start
+    logic [9:0]  new_raster;         //raster after this line start
+    logic        pic_line;           //this line is a picture line
+    logic [9:0]  raster_nx;          //raster of the next line
+    logic        latched;            //line_latch already happened this line
+    logic        hdw_hit;            //picture just ended in this line
+    logic [11:0] pic_x_full;         //cur_dot minus the picture start
 
-    logic [11:0] hds_end, hdw_end;
-    logic [9:0]  vds_end, vdw_end;
+    logic [11:0] hds_end;            //dot where the picture starts
+    logic [11:0] hdw_end;            //dot where the picture ends
+    logic [9:0]  vds_end;            //line where the picture starts
+    logic [9:0]  vdw_end;            //line where the picture ends
 
-    assign hds_end = 12'(({5'd0, hsr[14:8]} + 12'd1) << 3);
-    assign hdw_end = hds_end + 12'(({5'd0, hdr[6:0]} + 12'd1) << 3);
-    assign vds_end = 10'({5'd0, vpr[4:0]} + 10'd1) + 10'({2'd0, vpr[15:8]} + 10'd2);
-    assign vdw_end = vds_end + 10'({1'b0, vdw} + 10'd1);
+    //registers count in 8 dot tiles
+    assign hds_end = ({5'd0, hsr[14:8]} + 12'd1) << 3;              //(hds + 1) * 8
+    assign hdw_end = hds_end + (({5'd0, hdr[6:0]} + 12'd1) << 3);   //plus (hdw + 1) * 8
+    assign vds_end = ({5'd0, vpr[4:0]} + 10'd1) + ({2'd0, vpr[15:8]} + 10'd2);   //vsw + 1 + vds + 2
+    assign vdw_end = vds_end + ({1'b0, vdw} + 10'd1);               //plus vdw + 1
 
-    assign line_start = hsync_n & ~hs_d;
+    assign line_start = hsync_n & ~hs_d;     //rising edge of hsync_n
 
-    //line counter after this line start
+    //line count after this line start
     always_comb begin
         if (frame_pend)
-            new_lcnt = 10'd0;
+            new_lcnt = 10'd0;                //new frame
         else if (lcnt == 10'h3FF)
-            new_lcnt = lcnt;
+            new_lcnt = lcnt;                 //stop at the top
         else
-            new_lcnt = lcnt + 10'd1;
+            new_lcnt = lcnt + 10'd1;         //next line
     end
 
     assign first_line = (new_lcnt == vds_end);
-    assign new_raster = first_line ? 10'h040 : raster + 10'd1;
-    assign vblank     = line_start && (new_lcnt == vdw_end);
 
-    assign next_pic    = (new_lcnt + 10'd1 >= vds_end) && (new_lcnt + 10'd1 < vdw_end);
-    assign next_raster = (new_lcnt + 10'd1 == vds_end) ? 10'h040 : new_raster + 10'd1;
+    //raster number, the first picture line is 64
+    always_comb begin
+        if (first_line)
+            new_raster = 10'h040;
+        else
+            new_raster = raster + 10'd1;
+    end
+
+    assign vblank = line_start && (new_lcnt == vdw_end);    //picture is over
+
+    //same thing one line ahead
+    assign next_pic = (new_lcnt + 10'd1 >= vds_end) && (new_lcnt + 10'd1 < vdw_end);
+
+    always_comb begin
+        if (new_lcnt + 10'd1 == vds_end)
+            next_raster = 10'h040;
+        else
+            next_raster = new_raster + 10'd1;
+    end
 
     always_ff @(posedge clk) begin
         if (reset) begin
@@ -88,9 +114,11 @@ module vdc_timing (
             hs_d <= hsync_n;
             vs_d <= vsync_n;
 
+            //falling edge of vsync_n
             if (!vsync_n && vs_d)
                 frame_pend <= 1'b1;
 
+            //new line
             if (line_start) begin
                 frame_pend <= 1'b0;
                 lcnt       <= new_lcnt;
@@ -99,30 +127,45 @@ module vdc_timing (
                 pic_line   <= (new_lcnt >= vds_end) && (new_lcnt < vdw_end);
             end
 
+            //line_latch only once per line
             if (line_start)
                 latched <= 1'b0;
             else if (hdw_hit)
                 latched <= 1'b1;
 
-            if (line_start)
-                hdot <= dot_en ? 12'd1 : 12'd0;
-            else if (dot_en && hdot != 12'hFFF)
+            //count dots in the line, stop at FFF
+            if (line_start) begin
+                if (dot_en)
+                    hdot <= 12'd1;
+                else
+                    hdot <= 12'd0;
+            end
+            else if (dot_en && hdot != 12'hFFF) begin
                 hdot <= hdot + 12'd1;
+            end
         end
     end
 
-    //dot number inside the line for the dot happening now
-    assign cur_dot = line_start ? 12'd0 : hdot;
+    //dot number for the dot happening now
+    always_comb begin
+        if (line_start)
+            cur_dot = 12'd0;
+        else
+            cur_dot = hdot;
+    end
 
-    assign dot_pic = pic_line && (cur_dot >= hds_end) && (cur_dot < hdw_end);
-    assign pic_x   = 10'(cur_dot - hds_end);
-    assign pre_hdw = dot_en && (cur_dot == hds_end - 12'd4);
-    //once per line at the end of the picture, or at the line start if the line was too short
+    assign dot_pic    = pic_line && (cur_dot >= hds_end) && (cur_dot < hdw_end);   //inside the picture
+    assign pic_x_full = cur_dot - hds_end;
+    assign pic_x      = pic_x_full[9:0];
+    assign pre_hdw    = dot_en && (cur_dot == hds_end - 12'd4);    //4 dots early
+
+    //once per line at the end of the picture
+    //or at the line start if the line was too short to reach it
     assign hdw_hit     = dot_en && (cur_dot == hdw_end);
     assign line_latch  = (hdw_hit && !latched && !line_start) || (line_start && !latched);
     assign latch_first = (raster_nx == 10'h040);
 
-    //the rcr irq comes at the same point, so the handler's writes land on the matching line + 1
+    //rcr interrupt at the same spot so the game's writes show on the next line
     assign rcr_hit = line_latch && (raster_nx == rcr);
 
 endmodule
