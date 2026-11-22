@@ -203,7 +203,7 @@ module tb_vdc_bg;
         grab_frame();
         compare("case 5: 32 x 64 bat, byr 400", 8'h40, 0);
 
-        //case 6, bxr changes after picture line 50
+        //case 6, bxr written during picture line 50, used from line 51
         set_reg(5'h09, 16'h0000);
         set_reg(5'h07, 16'd0);
         set_reg(5'h08, 16'd0);
@@ -216,13 +216,13 @@ module tb_vdc_bg;
             begin
                 @(negedge vsync_n);
                 @(negedge vsync_n);
-                wait (line_y == 9'd70 && dot_x == 10'd341);
+                wait (line_y == 9'd70 && dot_x == 10'd300);
                 set_reg(5'h07, 16'd40);
             end
         join
         compare("case 6: bxr 40 from line 51", 8'h00, 0);
 
-        //case 7, byr written after picture line 50
+        //case 7, byr written during picture line 50, line 51 shows byr + 1
         set_reg(5'h07, 16'd0);
         set_reg(5'h08, 16'd200);
         for (int y = 0; y < 240; y++) begin
@@ -234,7 +234,7 @@ module tb_vdc_bg;
             begin
                 @(negedge vsync_n);
                 @(negedge vsync_n);
-                wait (line_y == 9'd70 && dot_x == 10'd341);
+                wait (line_y == 9'd70 && dot_x == 10'd300);
                 set_reg(5'h08, 16'd0);
             end
         join

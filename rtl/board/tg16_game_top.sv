@@ -140,13 +140,43 @@ module tg16_game_top (
         .sys_rst             (~locked)
     );
 
+    //loader watchdog: if the copy writes nothing to ddr3 for 3 s, or the sd card reports an error,
+    //start it again from block 0, only between writes so the mig never gets half a write
+    //(3 s leaves room for the card's own start up, which can take up to 1 s)
+    localparam logic [31:0] LOAD_TIMEOUT = 32'd487_500_000;
+
+    logic [31:0] ld_timer;
+    logic        ld_restart;
+    logic [3:0]  ld_tries;
+
+    always_ff @(posedge ui_clk) begin
+        if (ui_rst || !calib_done) begin
+            ld_timer   <= 32'd0;
+            ld_restart <= 1'b0;
+            ld_tries   <= 4'd0;
+        end
+        else begin
+            ld_restart <= 1'b0;
+            if (ram_init_done || ld_restart || (ld_en && app_rdy))
+                ld_timer <= 32'd0;
+            else if ((ram_init_error || ld_timer == LOAD_TIMEOUT) && !ld_en && !app_wdf_wren) begin
+                ld_restart <= 1'b1;
+                ld_timer   <= 32'd0;
+                if (ld_tries != 4'hF)
+                    ld_tries <= ld_tries + 4'd1;
+            end
+            else if (ld_timer != LOAD_TIMEOUT)
+                ld_timer <= ld_timer + 32'd1;
+        end
+    end
+
     //copy 8 MB, slots 0 to 7
     sdcard_init #(
         .MAX_RAM_ADDRESS (27'h0400000),
         .SDHC            (1'b1)
     ) u_loader (
         .clk            (ui_clk),
-        .reset          (~calib_done),
+        .reset          (~calib_done | ld_restart),
         .ram_address    (ld_addr),
         .ram_cmd        (ld_cmd),
         .ram_en         (ld_en),
@@ -431,12 +461,20 @@ module tg16_game_top (
         end
     end
 
-    assign hex_a_value = dbg_sw ? vec_wr_s : pc;
-    assign hex_b_value = dbg_sw ? vec_rd : sw_sync[1] ? {reg_a, reg_p} : {1'b0, slot, miss_frame};
+    //while loading: hex A counts up to 8000 as the 8 MB arrive, hex B left digit = restarts
+    logic [15:0] ld_prog, ld_prog_s;
+    logic [3:0]  ld_tries_s;
+
+    assign ld_prog = ram_init_done ? 16'h8000 : ld_addr[22:7];
+    cdc_sync #(.WIDTH(16)) u_sync_prog  (.clk(clk_cpu), .d(ld_prog), .q(ld_prog_s));
+    cdc_sync #(.WIDTH(4))  u_sync_tries (.clk(clk_cpu), .d(ld_tries), .q(ld_tries_s));
+
+    assign hex_a_value = !loaded ? ld_prog_s : dbg_sw ? vec_wr_s : pc;
+    assign hex_b_value = !loaded ? {ld_tries_s, 12'h000} : dbg_sw ? vec_rd : sw_sync[1] ? {reg_a, reg_p} : {1'b0, slot, miss_frame};
 
     hex_driver hex_a (
         .clk      (clk_cpu),
-        .reset    (cpu_reset),
+        .reset    (~locked),
         .in       ({hex_a_value[15:12], hex_a_value[11:8], hex_a_value[7:4], hex_a_value[3:0]}),
         .hex_seg  (hex_segA),
         .hex_grid (hex_gridA)
@@ -444,7 +482,7 @@ module tg16_game_top (
 
     hex_driver hex_b (
         .clk      (clk_cpu),
-        .reset    (cpu_reset),
+        .reset    (~locked),
         .in       ({hex_b_value[15:12], hex_b_value[11:8], hex_b_value[7:4], hex_b_value[3:0]}),
         .hex_seg  (hex_segB),
         .hex_grid (hex_gridB)
@@ -466,7 +504,7 @@ module tg16_game_top (
     end
 
     assign LED[7:0]  = keycode0_gpio[7:0];
-    assign LED[8]    = 1'b0;
+    assign LED[8]    = (ld_tries != 4'd0);
     assign LED[9]    = ram_init_error;
     assign LED[10]   = ram_init_done;
     assign LED[11]   = calib_done;

@@ -22,6 +22,10 @@ module vdc_timing (
     output logic        pre_hdw,
     output logic        rcr_hit,
 
+    //end of the picture part of a line: scroll and enables for the next line are taken here
+    output logic        line_latch,
+    output logic        latch_first,
+
     //per line, valid with line_start
     output logic        line_start,
     output logic        first_line,
@@ -38,6 +42,8 @@ module vdc_timing (
     logic [9:0]  lcnt, new_lcnt;
     logic [9:0]  new_raster;
     logic        pic_line;
+    logic [9:0]  raster_nx;
+    logic        latched, hdw_hit;
 
     logic [11:0] hds_end, hdw_end;
     logic [9:0]  vds_end, vdw_end;
@@ -73,6 +79,8 @@ module vdc_timing (
             frame_pend <= 1'b0;
             lcnt       <= 10'h3FF;
             raster     <= 10'd0;
+            raster_nx  <= 10'd0;
+            latched    <= 1'b0;
             hdot       <= 12'hFFF;
             pic_line   <= 1'b0;
         end
@@ -87,8 +95,14 @@ module vdc_timing (
                 frame_pend <= 1'b0;
                 lcnt       <= new_lcnt;
                 raster     <= new_raster;
+                raster_nx  <= next_raster;
                 pic_line   <= (new_lcnt >= vds_end) && (new_lcnt < vdw_end);
             end
+
+            if (line_start)
+                latched <= 1'b0;
+            else if (hdw_hit)
+                latched <= 1'b1;
 
             if (line_start)
                 hdot <= dot_en ? 12'd1 : 12'd0;
@@ -103,6 +117,12 @@ module vdc_timing (
     assign dot_pic = pic_line && (cur_dot >= hds_end) && (cur_dot < hdw_end);
     assign pic_x   = 10'(cur_dot - hds_end);
     assign pre_hdw = dot_en && (cur_dot == hds_end - 12'd4);
-    assign rcr_hit = dot_en && (cur_dot == hdw_end) && (raster == rcr);
+    //once per line at the end of the picture, or at the line start if the line was too short
+    assign hdw_hit     = dot_en && (cur_dot == hdw_end);
+    assign line_latch  = (hdw_hit && !latched && !line_start) || (line_start && !latched);
+    assign latch_first = (raster_nx == 10'h040);
+
+    //the rcr irq comes at the same point, so the handler's writes land on the matching line + 1
+    assign rcr_hit = line_latch && (raster_nx == rcr);
 
 endmodule

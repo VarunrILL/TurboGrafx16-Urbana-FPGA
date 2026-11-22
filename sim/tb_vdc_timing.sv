@@ -136,8 +136,9 @@ module tb_vdc_timing;
         check(first_raster == 10'h040 && last_raster == 10'h12F,
               $sformatf("default: line counter %03h to %03h, expected 040 to 12F", first_raster, last_raster));
         check(vbl_count == 1 && vbl_line == 260, $sformatf("default: %0d vblank pulses, at line %0d", vbl_count, vbl_line));
-        check(rcr_count == 1 && rcr_line == 120 && rcr_dot == 340,
-              $sformatf("default: %0d rcr hits, line %0d dot %0d, expected 1 at line 120 dot 340", rcr_count, rcr_line, rcr_dot));
+        //the rcr irq comes at the end of the picture of the line before the matching line
+        check(rcr_count == 1 && rcr_line == 119 && rcr_dot == 340,
+              $sformatf("default: %0d rcr hits, line %0d dot %0d, expected 1 at line 119 dot 340", rcr_count, rcr_line, rcr_dot));
         check(pre_bad == 0, "default: pre_hdw inside the picture");
 
         //case 5, 224 line setup

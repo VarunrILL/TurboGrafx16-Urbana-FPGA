@@ -37,6 +37,7 @@ module tg16_vdc (
     logic        ev_vd, ev_rr, ev_ds, ev_or, ev_cr;
 
     logic        dot_pic, pre_hdw, line_start, first_line, next_pic;
+    logic        line_latch, latch_first;
     logic [9:0]  pic_x, next_raster;
 
     logic        bg_req, spr_req;
@@ -105,6 +106,8 @@ module tg16_vdc (
         .pic_x       (pic_x),
         .pre_hdw     (pre_hdw),
         .rcr_hit     (ev_rr),
+        .line_latch  (line_latch),
+        .latch_first (latch_first),
         .line_start  (line_start),
         .first_line  (first_line),
         .vblank      (ev_vd),
@@ -118,9 +121,9 @@ module tg16_vdc (
         .reset      (reset),
         .dot_en     (dot_en),
         .dot_pic    (dot_pic),
-        .pre_hdw    (pre_hdw),
-        .line_start (line_start),
-        .first_line (first_line),
+        .pre_hdw     (pre_hdw),
+        .line_latch  (line_latch),
+        .latch_first (latch_first),
         .bxr        (bxr),
         .byr        (byr),
         .byr_wr     (byr_wr),
@@ -170,7 +173,7 @@ module tg16_vdc (
         else begin
             if (dot_en)
                 pic_q <= dot_pic;
-            if (line_start) begin
+            if (line_latch) begin
                 bg_on  <= cr[7];
                 spr_on <= cr[6];
             end

@@ -8,8 +8,8 @@ module vdc_bg (
     input  logic        dot_en,
     input  logic        dot_pic,
     input  logic        pre_hdw,
-    input  logic        line_start,
-    input  logic        first_line,
+    input  logic        line_latch,
+    input  logic        latch_first,
 
     input  logic [9:0]  bxr,
     input  logic [8:0]  byr,
@@ -54,14 +54,33 @@ module vdc_bg (
 
     assign bat_addr = 15'({9'd0, v[8:3]} << wshift) | 15'(fcol & wmask);
 
-    //vertical scroll, one row per line
+    //scroll for the next line is taken at the end of this line's picture (line_latch)
+    //a byr write shows up on the next latched line as byr + 1, like the real vdc,
+    //so it does not matter where in the line the cpu wrote it
+    logic       y_pend;
+    logic [9:0] bxr_l;
+
     always_ff @(posedge clk) begin
-        if (reset)
-            yscr <= 9'd0;
-        else if (byr_wr)
-            yscr <= byr;
-        else if (line_start)
-            yscr <= first_line ? byr : yscr + 9'd1;
+        if (reset) begin
+            yscr   <= 9'd0;
+            y_pend <= 1'b0;
+            bxr_l  <= 10'd0;
+        end
+        else begin
+            if (line_latch) begin
+                bxr_l <= bxr;
+                if (latch_first)
+                    yscr <= byr;
+                else if (y_pend)
+                    yscr <= byr + 9'd1;
+                else
+                    yscr <= yscr + 9'd1;
+            end
+            if (byr_wr)
+                y_pend <= 1'b1;
+            else if (line_latch)
+                y_pend <= 1'b0;
+        end
     end
 
     //tile fetch: bat word, planes 0 and 1, planes 2 and 3
@@ -145,8 +164,8 @@ module vdc_bg (
             //start of a line, latch the scroll and get the first two tiles
             if (pre_hdw) begin
                 v      <= yscr & vmask;
-                fine   <= bxr[2:0];
-                fcol   <= bxr[9:3];
+                fine   <= bxr_l[2:0];
+                fcol   <= bxr_l[9:3];
                 two    <= 1'b1;
                 fstate <= 3'd1;
             end

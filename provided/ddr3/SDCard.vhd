@@ -163,9 +163,11 @@ use work.SdCardPckg.all;
 
 entity SdCardCtrl is
   generic (
-    FREQ_G          : real       := 166.0;  -- Master clock frequency (MHz).
+    -- TG16 project: ui_clk is 162.5 MHz, and 25 MHz rounded to 27 MHz SPI (above the card's limit),
+    -- which made some loads fail. 20.0 MHz gives 162.5 / 8 = 20.3 MHz SPI, inside the card's limit.
+    FREQ_G          : real       := 162.5;  -- Master clock frequency (MHz).
     INIT_SPI_FREQ_G : real       := 0.4;    -- Slow SPI clock freq. during initialization (MHz).
-    SPI_FREQ_G      : real       := 25.0;   -- Operational SPI freq. to the SD card (MHz).
+    SPI_FREQ_G      : real       := 20.0;   -- Operational SPI freq. to the SD card (MHz).
     BLOCK_SIZE_G    : natural    := 512;    -- Number of bytes in an SD card block or sector.
     CARD_TYPE_G     : CardType_t := SDHC_CARD_E  -- Type of SD card connected to this controller.
     );
