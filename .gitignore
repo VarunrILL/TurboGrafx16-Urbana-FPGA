@@ -2,6 +2,7 @@
 Vivado/
 vivado/
 workspace/
+tg16/
 .Xil/
 *.jou
 *.log
