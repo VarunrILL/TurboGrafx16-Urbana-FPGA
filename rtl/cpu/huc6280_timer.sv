@@ -1,33 +1,33 @@
 `timescale 1ns / 1ps
 
 //huc6280 timer
-//7 bit timer inside the cpu chip
-//writing $0C00 sets the reload value
-//reading $0C00 gives the counter
-//writing $0C01 bit 0 turns it on, turning it on loads the counter
-//a prescaler divides 7.16 MHz by 1024, each tick counts down by 1
-//at 0 it reloads and sets the interrupt
-//so the time is (reload + 1) * 1024 cycles of 7.16 MHz
-//the interrupt stays on until the cpu writes $1403
+//7 bit timer inside cpu
+//writing tpo x0C00 sets reload value
+//reading x0C00 gives counter
+//writing to x0C01 bit 0 turns it on (loads the counter)
+//we divide the 7.16 MHz by 1024 (each tick counts down by 1)
+//at 0 reload and set interrupt
+//total time is (reload + 1) * 1024 cycles of 7.16 MHz
+//interrupt stays on until the cpu writes to x1403
 
 module huc6280_timer (
-    input  logic        clk,             //cpu clock
-    input  logic        reset,           //reset
-    input  logic        ce_7m,           //7.16 MHz enable, not changed by CSL or CSH
+    input  logic        clk,             
+    input  logic        reset,           
+    input  logic        ce_7m,           //7.16 MHz enable (not changed by CSL or CSH)
 
-    input  logic        wr,              //write strobe for $0C00
-    input  logic        a0,              //0 is $0C00, 1 is $0C01
-    input  logic [7:0]  din,             //data from the cpu
-    input  logic        irq_ack,         //cpu wrote $1403
+    input  logic        wr,              //write strb for x0C00
+    input  logic        a0,              
+    input  logic [7:0]  din,             
+    input  logic        irq_ack,         //cpu wrote x1403
 
     output logic [6:0]  value,           //counter for reads
     output logic        irq              //timer interrupt
 );
 
-    logic [6:0] reload;                  //reload value
-    logic [6:0] counter;                 //the counter
-    logic [9:0] prescale;                //divide by 1024
-    logic       enable;                  //timer on
+    logic [6:0] reload;                  
+    logic [6:0] counter;                 
+    logic [9:0] prescale;                //divider by 1024
+    logic       enable;                  
 
     assign value = counter;
 

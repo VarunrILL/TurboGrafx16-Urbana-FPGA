@@ -3,23 +3,23 @@
 //vdc sprite
 //copies the sprite table (sat) out of vram
 //finds the sprites on the next line and draws them into a line buffer
-//two line buffers, one is shown while the other is drawn
+//two line buffers, one is shown while the other gets drawn
 
 module vdc_sprite (
-    input  logic        clk,         //cpu clock
-    input  logic        reset,       //reset
+    input  logic        clk,
+    input  logic        reset,
 
     //display side
     input  logic        dot_en,      //one pulse per dot
-    input  logic        dot_pic,     //dot is inside the picture
+    input  logic        dot_pic,     //dot is in the picture
     input  logic [9:0]  pic_x,       //x inside the picture
     output logic [8:0]  spr_pix,     //{priority, palette, color}
 
     //line timing
-    input  logic        line_start,  //new line
+    input  logic        line_start,
     input  logic        vblank,      //picture just ended
     input  logic        next_pic,    //next line is a picture line
-    input  logic [9:0]  next_raster, //raster number of the next line
+    input  logic [9:0]  next_raster, //raster number of next line
 
     //sprite table copy
     input  logic        satb_pend,   //cpu asked for a copy
@@ -27,37 +27,36 @@ module vdc_sprite (
     input  logic [15:0] dvssr,       //vram address of the table
     output logic        satb_take,   //copy started
 
-    //vram port b, only when the background is not using it
-    output logic        b_req,       //want port b
-    output logic [14:0] b_addr,      //vram address
-    input  logic        b_gnt,       //got port b
-    input  logic [15:0] b_rdata,     //vram data
+    //vram port b, only when the background isnt using it
+    output logic        b_req,
+    output logic [14:0] b_addr,
+    input  logic        b_gnt,
+    input  logic [15:0] b_rdata,
 
-    //events for the status bits
+    //events for status bits
     output logic        ev_ds,       //copy done
     output logic        ev_or,       //too many sprites on a line
     output logic        ev_cr        //sprite 0 hit another sprite
 );
 
-    //states
-    localparam S_IDLE  = 3'd0;       //nothing to do
+    localparam S_IDLE  = 3'd0;
     localparam S_DMA   = 3'd1;       //copying the sprite table
     localparam S_EVAL  = 3'd2;       //looking for sprites on the next line
-    localparam S_FETCH = 3'd3;       //reading one sprite's pattern
+    localparam S_FETCH = 3'd3;       //reading one sprites pattern
     localparam S_DRAW  = 3'd4;       //drawing it into the line buffer
     localparam S_LIST  = 3'd5;       //start drawing the list
 
     logic [2:0] state;
 
-    //copy of the sprite table, 64 sprites of 4 words
+    //copy of the sprite table, 64 sprites x 4 words
     logic [15:0] sat [0:255];
 
     //line buffers, {priority, palette, color}
-    //0 to 511 is buffer 0 and 512 to 1023 is buffer 1
+    //0 to 511 is buffer 0, 512 to 1023 is buffer 1
     logic [8:0]   lb [0:1023];
     logic [511:0] vld0;              //dots in buffer 0 that have a sprite
     logic [511:0] vld1;              //dots in buffer 1 that have a sprite
-    logic [511:0] occ;               //dots already drawn by a sprite that is not sprite 0
+    logic [511:0] occ;               //dots already drawn by a sprite thats not sprite 0
     logic         front;             //which buffer is being shown
 
     //table copy
@@ -71,10 +70,10 @@ module vdc_sprite (
     logic [4:0] count;               //16 dot cells found so far
     logic       or_done;             //overflow already reported this line
 
-    //cells for the next line, at most 16
-    logic signed [11:0] l_x    [0:15];   //x on the screen
+    //cells for the next line, 16 max
+    logic signed [11:0] l_x    [0:15];   //x on screen
     logic [15:0]        l_addr [0:15];   //pattern address
-    logic [3:0]         l_pal  [0:15];   //palette
+    logic [3:0]         l_pal  [0:15];
     logic               l_prio [0:15];   //in front of the background
     logic               l_flip [0:15];   //flipped left to right
     logic               l_zero [0:15];   //this is sprite 0
@@ -87,7 +86,6 @@ module vdc_sprite (
     logic [15:0] fw [0:3];           //the 4 planes
     logic [3:0]  j;                  //dot in the cell
 
-    //start everything at 0
     initial begin
         for (int i = 0; i < 256; i++)
             sat[i] = 16'd0;
@@ -102,18 +100,18 @@ module vdc_sprite (
     assign w2 = sat[{e, 2'd2}];      //pattern
     assign w3 = sat[{e, 2'd3}];      //size, flips, palette
 
-    logic [6:0]  h;                  //sprite height
+    logic [6:0]  h;
     logic [9:0]  dy;                 //row inside the sprite
     logic [6:0]  dy_flip;            //row when flipped top to bottom
-    logic [5:0]  dyf;                //row used
+    logic [5:0]  dyf;                //row thats used
     logic        vis;                //sprite is on the next line
     logic        cgx;                //sprite is 32 wide
     logic        xflip;              //flipped left to right
-    logic [9:0]  pat;                //pattern number
+    logic [9:0]  pat;
     logic [9:0]  pat_row;            //pattern for this row
     logic [9:0]  pat_l;              //left 16 dots
     logic [9:0]  pat_r;              //right 16 dots
-    logic signed [11:0] sx;          //x on the screen
+    logic signed [11:0] sx;          //x on screen
 
     always_comb begin
         cgx   = w3[8];
@@ -138,7 +136,7 @@ module vdc_sprite (
         else
             dyf = dy[5:0];
 
-        //pattern number, low bits are cleared for big sprites
+        //pattern number, low bits get cleared for big sprites
         pat = w2[10:1];
         if (cgx)
             pat[0] = 1'b0;
@@ -150,7 +148,7 @@ module vdc_sprite (
         //every 16 rows down is 2 patterns later
         pat_row = pat + {7'd0, dyf[5:4], 1'b0};
 
-        //32 wide sprites have a left and right pattern, swapped when flipped
+        //32 wide sprites have a left and right pattern (swapped when flipped)
         if (cgx && xflip) begin
             pat_l = pat_row + 10'd1;
             pat_r = pat_row;
@@ -166,7 +164,7 @@ module vdc_sprite (
 
     //dot being drawn
     logic [3:0] bit_i;               //bit of the planes for this dot
-    logic [3:0] color;               //color of this dot
+    logic [3:0] color;
     logic signed [11:0] pos;         //x of this dot
     logic       pos_ok;              //x is on the screen
 
@@ -182,8 +180,8 @@ module vdc_sprite (
     assign pos_ok = (pos >= 0) && (pos < 12'sd512);
 
     //vram address
-    logic [15:0] dma_sum;            //table address plus the word number
-    logic [15:0] fetch_sum;          //pattern address plus the plane
+    logic [15:0] dma_sum;            //table address + word number
+    logic [15:0] fetch_sum;          //pattern address + plane
     assign dma_sum   = dvssr + {7'd0, dma_i};
     assign fetch_sum = l_addr[k] + {10'd0, fi[1:0], 4'd0};   //each plane is 16 words apart
 
@@ -209,7 +207,7 @@ module vdc_sprite (
             spr_vld = vld0[pic_x[8:0]];
     end
 
-    logic [4:0] count_m1;            //count minus 1
+    logic [4:0] count_m1;
     assign count_m1 = count - 5'd1;
 
     always_ff @(posedge clk) begin
@@ -252,7 +250,7 @@ module vdc_sprite (
             end
 
             case (state)
-                //copy the sprite table, 256 words
+                //copy the sprite table (256 words)
                 S_DMA: begin
                     if (dma_pend)
                         sat[dma_widx] <= b_rdata;        //save the word that came back
@@ -262,7 +260,7 @@ module vdc_sprite (
                         dma_i    <= dma_i + 9'd1;        //next word
                     end
                     if (dma_i == 9'd256 && !dma_pend) begin
-                        ev_ds <= 1'b1;                   //copy done
+                        ev_ds <= 1'b1;
                         state <= S_IDLE;
                     end
                 end
@@ -380,7 +378,7 @@ module vdc_sprite (
                 occ     <= 512'd0;
                 count   <= 5'd0;
                 or_done <= 1'b0;
-                //clear the buffer that will be drawn next
+                //clear the buffer that gets drawn next
                 if (front)
                     vld1 <= 512'd0;
                 else
@@ -394,7 +392,7 @@ module vdc_sprite (
                     satb_take <= 1'b1;
                 end
                 else if (state == S_DMA) begin
-                    state <= S_DMA;                      //let the copy finish
+                    state <= S_DMA;                      //let the copy finsh
                 end
                 else if (next_pic) begin
                     //find the sprites for the next line

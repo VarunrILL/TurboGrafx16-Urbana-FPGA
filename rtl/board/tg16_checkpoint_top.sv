@@ -1,21 +1,21 @@
 `timescale 1ns / 1ps
 
 //tg16 checkpoint top
-//top level for the mid checkpoint demo on the urbana board
-//usb keyboard goes through the microblaze and becomes the joypad byte
-//the cpu runs checkpoint_demo.mem from block ram
-//hex A is the program counter
-//hex B with SW1 down is the tick count and joypad byte the program writes
-//hex B with SW1 up is the A register and the flags
-//LED 7 to 0 is the joypad byte from the microblaze
+//top level for mid checkpoint demo
+//usb keyboard goes through microblaze and becomes the joypad byte
+//cpu runs checkpoint_demo.mem from block ram
+//hex A = program counter
+//hex B (SW1 down) = tick count and joypad byte the program writes
+//hex B (SW1 up) = A register and flags
+//LED 7 to 0 = joypad byte from microblaze
 //LED 13 cpu running, LED 14 fast mode, LED 15 clocks locked
-//SW0 up freezes the cpu
-//SW15 to SW8 are extra joypad buttons so the cpu can be tested without the keyboard
-//SW8 I, SW9 II, SW10 select, SW11 run, SW12 up, SW13 right, SW14 down, SW15 left
+//SW0 up freezes cpu
+//SW15 to SW8 are extra joypad buttons so we can test without a keyboard
+//    //SW8 I, SW9 II, SW10 select, SW11 run, SW12 up, SW13 right, SW14 down, SW15 left
 
 module tg16_checkpoint_top (
     input  logic        Clk,                 //100 MHz board clock
-    input  logic        reset_rtl_0,         //BTN0, active high
+    input  logic        reset_rtl_0,         //BTN0 (active high)
 
     //usb keyboard chip
     input  logic [0:0]  gpio_usb_int_tri_i,
@@ -40,26 +40,26 @@ module tg16_checkpoint_top (
     output logic [15:0] LED
 );
 
-    logic reset_ah;                          //reset, active high
+    logic reset_ah;
     assign reset_ah = reset_rtl_0;
 
-    //clk_cpu is about 43 MHz and comes from the clock wizard in mb_block
-    //the board clock pin can only feed one clock buffer so it can not have its own wizard
+    //clk_cpu is ~43 MHz from the clock wizard in mb_block
+    //board clock pin can only feed one clock buffer so no seperate wizard
     logic clk_cpu;
-    logic locked;                            //clock is stable
+    logic locked;
 
-    //hold the console in reset until the clock is stable
-    logic [7:0] rst_pipe = 8'hFF;            //starts in reset
+    //hold console in reset untill clock is stable
+    logic [7:0] rst_pipe = 8'hFF;
     logic       cpu_reset;
 
     always_ff @(posedge clk_cpu) begin
-        rst_pipe <= {rst_pipe[6:0], (reset_ah | ~locked)};   //shift in the reset
+        rst_pipe <= {rst_pipe[6:0], (reset_ah | ~locked)};
     end
 
     assign cpu_reset = rst_pipe[7];          //reset stays on 8 clocks after
 
     //microblaze block design from lab 6.2
-    //the c program writes the joypad byte to bits 7:0 of the keycode gpio
+    //c program writes the joypad byte to bits 7:0 of keycode gpio
     logic [31:0] keycode0_gpio;
     logic [31:0] keycode1_gpio;
 
@@ -80,18 +80,17 @@ module tg16_checkpoint_top (
         .clk_locked               (locked)           //clk_wiz_1 locked
     );
 
-    //bring the switches and the joypad byte into clk_cpu
-    logic [7:0] pad_usb;                     //from the keyboard
+    //bring switches and joypad byte into clk_cpu
+    logic [7:0] pad_usb;                     //from keyboard
     logic [7:0] pad_sw;                      //from SW[15:8]
-    logic [7:0] pad;                         //both together
-    logic [1:0] sw_sync;                     //SW[1:0]
+    logic [7:0] pad;
+    logic [1:0] sw_sync;
 
     cdc_sync #(.WIDTH(8))  u_sync_pad (.clk(clk_cpu), .d(keycode0_gpio[7:0]), .q(pad_usb));
     cdc_sync #(.WIDTH(10)) u_sync_sw  (.clk(clk_cpu), .d({SW[15:8], SW[1:0]}), .q({pad_sw, sw_sync}));
 
     assign pad = pad_usb | pad_sw;           //keyboard or switches
 
-    //cpu system
     logic [15:0] pc;
     logic [7:0]  reg_a, reg_p;
     logic [7:0]  port0, port1;               //debug ports the program writes
@@ -104,7 +103,7 @@ module tg16_checkpoint_top (
     ) u_system (
         .clk       (clk_cpu),
         .reset     (cpu_reset),
-        .run       (~sw_sync[0]),            //SW0 up freezes the cpu
+        .run       (~sw_sync[0]),            //SW0 up freezes cpu
         .pad       (pad),
         .bus_addr  (),
         .bus_dout  (),
@@ -138,7 +137,7 @@ module tg16_checkpoint_top (
 
     always_comb begin
         if (sw_sync[1])
-            hex_b_value = {reg_a, reg_p};    //A and the flags
+            hex_b_value = {reg_a, reg_p};    //A and flags
         else
             hex_b_value = {port1, port0};    //tick count and joypad byte
     end
@@ -159,11 +158,10 @@ module tg16_checkpoint_top (
         .hex_grid (hex_gridB)
     );
 
-    //leds
-    assign LED[7:0]  = keycode0_gpio[7:0];   //joypad byte
-    assign LED[12:8] = 5'b00000;             //not used
-    assign LED[13]   = ~sw_sync[0];          //cpu running
-    assign LED[14]   = speed_hi;             //fast mode
-    assign LED[15]   = locked;               //clock locked
+    assign LED[7:0]  = keycode0_gpio[7:0];
+    assign LED[12:8] = 5'b00000;             //unused
+    assign LED[13]   = ~sw_sync[0];
+    assign LED[14]   = speed_hi;
+    assign LED[15]   = locked;
 
 endmodule

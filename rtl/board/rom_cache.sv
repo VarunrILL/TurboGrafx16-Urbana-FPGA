@@ -1,97 +1,95 @@
 `timescale 1ns / 1ps
 
 //rom cache
-//4 KB cache between the cpu and the ddr3
+//4 KB cache between the cpu and ddr3
 //256 lines of 16 bytes, direct mapped
-//index is addr[11:4] and tag is addr[19:12]
-//on a miss rdy stays low, ddr3_rom_port gets the line and it is filled in
+//index = addr[11:4], tag = addr[19:12]
+//on a miss rdy stays low while ddr3_rom_port gets the line
 
 module rom_cache (
-    input  logic         clk,          //cpu clock
-    input  logic         reset,        //reset
+    input  logic         clk,
+    input  logic         reset,
 
     //cpu side
-    input  logic [19:0]  addr,         //rom address from the cpu
-    input  logic         rd,           //cpu is reading
+    input  logic [19:0]  addr,
+    input  logic         rd,
     input  logic         cs,           //cpu is reading the rom
-    output logic [7:0]   dout,         //byte to the cpu
-    output logic         rdy,          //byte is good
+    output logic [7:0]   dout,
+    output logic         rdy,          //byte is valid
 
-    input  logic [2:0]   slot,         //which game slot in ddr3
+    input  logic [2:0]   slot,         //game slot in ddr3
 
-    //line request to the ddr3 side
-    output logic         req,          //want a line
-    output logic [18:0]  req_line,     //which line
-    input  logic         ack,          //line is ready
-    input  logic [127:0] line_data,    //the line
+    //line request to ddr3 side
+    output logic         req,
+    output logic [18:0]  req_line,
+    input  logic         ack,
+    input  logic [127:0] line_data,
 
-    //misses counted per frame for the hex display
+    //miss count per frame for hex display
     input  logic         frame,        //new frame pulse
-    output logic [11:0]  miss_frame,   //misses last frame
-    output logic         miss          //pulse on each miss
+    output logic [11:0]  miss_frame,
+    output logic         miss          //pulse on every miss
 );
 
-    //states
-    localparam S_IDLE = 2'd0;    //looking for misses
-    localparam S_REQ  = 2'd1;    //waiting for the line
+    localparam S_IDLE = 2'd0;
+    localparam S_REQ  = 2'd1;
     localparam S_DROP = 2'd2;    //waiting for ack to go low
 
-    //these are not reset so a reset in the middle does not break the handshake
-    //toss means throw away the line that is coming
+    //not reset so a reset mid miss doesnt break the handshake
+    //toss = throw away the line thats coming
     logic [1:0] state = 2'd0;
     logic       req_r = 1'b0;
     logic       toss  = 1'b0;
 
     //cache memories
-    logic [127:0] data_mem [0:255];   //the bytes
-    logic [7:0]   tag_mem  [0:255];   //which rom address each line holds
-    logic [255:0] valid;              //line has good data
+    logic [127:0] data_mem [0:255];
+    logic [7:0]   tag_mem  [0:255];   //which rom address each line has
+    logic [255:0] valid;
 
-    //what the lookup found
-    logic [127:0] line_q;             //line read out
-    logic [7:0]   tag_q;              //tag read out
-    logic         valid_q;            //valid bit read out
+    //lookup results
+    logic [127:0] line_q;
+    logic [7:0]   tag_q;
+    logic         valid_q;
     logic [15:0]  look_addr;          //address the lookup was for
 
-    logic [7:0]   idx;                //line number for the cpu address
-    logic [7:0]   fill_idx;           //line number being filled
-    logic [7:0]   fill_tag;           //tag being filled
-    logic         fill_we;            //write the new line
+    logic [7:0]   idx;                //line for the cpu address
+    logic [7:0]   fill_idx;
+    logic [7:0]   fill_tag;
+    logic         fill_we;
 
-    logic         ack_s;              //ack after the synchronizer
-    logic         hit;                //cpu address is in the cache
+    logic         ack_s;              //ack after sync
+    logic         hit;
 
-    //ack comes from the ddr3 clock so sync it
+    //ack is on the ddr3 clock so sync it
     cdc_sync #(.WIDTH(1)) u_sync_ack (.clk(clk), .d(ack), .q(ack_s));
 
-    assign idx = addr[11:4];          //middle bits pick the line
+    assign idx = addr[11:4];
     assign req = req_r;
 
-    //data memory, block ram style so the read is one clock late
+    //data memory, block ram style so read is one clock late
     always_ff @(posedge clk) begin
         if (fill_we)
             data_mem[fill_idx] <= line_data;
         line_q <= data_mem[idx];
     end
 
-    //tag memory
     always_ff @(posedge clk) begin
         if (fill_we)
             tag_mem[fill_idx] <= fill_tag;
         tag_q <= tag_mem[idx];
     end
 
-    //valid bit and the address that was looked up
+    //valid bit and the address that got looked up
     always_ff @(posedge clk) begin
         valid_q   <= valid[idx];
         look_addr <= addr[19:4];
     end
 
-    //hit only counts if the lookup was for the address the cpu has now
+    //only a hit if the lookup was for the address the cpu has now
     assign hit = (look_addr == addr[19:4]) && valid_q && (tag_q == addr[19:12]);
     assign rdy = hit;
 
-    //pick the byte out of the 16 byte line
+    //pick the byte out of the line
     always_comb begin
         case (addr[3:0])
             4'd0:  dout = line_q[7:0];
@@ -113,34 +111,33 @@ module rom_cache (
         endcase
     end
 
-    //fill the line when it comes back, unless it is being tossed
+    //fill the line when it comes back (unless its being tossed)
     assign fill_we = (state == S_REQ) && ack_s && !toss && !reset;
 
-    //valid bits
     always_ff @(posedge clk) begin
         if (reset)
             valid <= 256'd0;              //reset empties the cache
         else if (fill_we)
-            valid[fill_idx] <= 1'b1;      //new line is good
+            valid[fill_idx] <= 1'b1;
     end
 
     //miss state machine
     always_ff @(posedge clk) begin
-        miss <= 1'b0;                     //miss is a one clock pulse
+        miss <= 1'b0;                     //one clock pulse
 
-        //reset in the middle of a miss means toss that line
+        //reset during a miss means toss that line
         if (reset)
             toss <= (state != S_IDLE);
 
         case (state)
             S_IDLE: begin
                 toss <= 1'b0;
-                //cpu reads the rom and the lookup says no
+                //cpu is reading rom and the lookup missed
                 if (!reset && cs && rd && (look_addr == addr[19:4]) && !hit) begin
-                    req_line <= {slot, addr[19:4]};   //slot plus line address
+                    req_line <= {slot, addr[19:4]};   //slot + line address
                     fill_idx <= addr[11:4];
                     fill_tag <= addr[19:12];
-                    req_r    <= 1'b1;                 //ask for the line
+                    req_r    <= 1'b1;                 //ask for line
                     miss     <= 1'b1;
                     state    <= S_REQ;
                 end
@@ -153,7 +150,7 @@ module rom_cache (
                 end
             end
 
-            //line is already written by the time ack drops
+            //line is alredy written by the time ack drops
             S_DROP: begin
                 if (!ack_s)
                     state <= S_IDLE;
@@ -163,9 +160,9 @@ module rom_cache (
         endcase
     end
 
-    //count misses each frame, stops at FFF
-    logic [11:0] miss_cnt;    //misses so far this frame
-    logic        frame_d;     //frame last clock, for the edge
+    //count misses each frame, stops at xFFF
+    logic [11:0] miss_cnt;
+    logic        frame_d;     //for edge detect
 
     always_ff @(posedge clk) begin
         if (reset) begin
@@ -180,7 +177,7 @@ module rom_cache (
                 miss_cnt   <= {11'd0, miss};      //start over
             end
             else if (miss && miss_cnt != 12'hFFF) begin
-                miss_cnt <= miss_cnt + 12'd1;     //count one more
+                miss_cnt <= miss_cnt + 12'd1;
             end
         end
     end

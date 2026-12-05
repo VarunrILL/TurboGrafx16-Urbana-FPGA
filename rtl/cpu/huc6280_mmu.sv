@@ -1,34 +1,34 @@
 `timescale 1ns / 1ps
 
 //huc6280 mmu
-//the cpu has a 64 KB address split into eight 8 KB pages
-//each page has a mapping register (MPR0 to MPR7) that picks one of 256 banks
-//that makes a 21 bit (2 MB) physical address
+// cpu has a 64 KB address split into eight 8 KB pages
+//each page has a mapping register (MPR0 to MPR7) which picks one of 256 banks
+//gives us a 21 bit (2 MB) "physical" address
 //physical = {MPR[logical[15:13]], logical[12:0]}
-//TAM copies A into every register with its mask bit set
+//TAM copies A into every register with mask bit set
 //TMA copies a register into A
 
 module huc6280_mmu (
-    input  logic        clk,             //cpu clock
-    input  logic        reset,           //reset
+    input  logic        clk,             
+    input  logic        reset,           
     input  logic        ce,              //cpu cycle enable
 
     //address
-    input  logic [15:0] laddr,           //logical address from the cpu
-    input  logic        io_direct,       //ST0, ST1, ST2 go straight to bank $FF
-    output logic [20:0] paddr,           //physical address
+    input  logic [15:0] laddr,           //logical address from cpu
+    input  logic        io_direct,       //ST0, ST1, ST2 go striaght to bank xFF
+    output logic [20:0] paddr,           //"physical" address
 
     //TAM and TMA
     input  logic        mpr_we,          //TAM
-    input  logic [7:0]  mpr_sel,         //mask of registers
-    input  logic [7:0]  mpr_wdata,       //A
-    output logic [7:0]  mpr_rdata,       //value for TMA
+    input  logic [7:0]  mpr_sel,         //mask
+    input  logic [7:0]  mpr_wdata,       
+    output logic [7:0]  mpr_rdata,       //TMA
 
-    output logic [63:0] dbg_mpr          //all 8 registers for debug
+    output logic [63:0] dbg_mpr          
 );
 
     logic [7:0] mpr [0:7];               //mapping registers
-    logic [7:0] mpr_buf;                 //last value from TAM, TMA #0 reads this
+    logic [7:0] mpr_buf;                 //last value from TAM and TMA reads this
 
     //physical address
     always_comb begin
@@ -63,8 +63,8 @@ module huc6280_mmu (
     //TAM
     always_ff @(posedge clk) begin
         if (reset) begin
-            //the real chip only clears MPR7 so the reset vector comes from bank 0
-            //clear all of them here anyway
+            //the real chpi only clears MPR7 so reset vector comes from bank 0
+            //clear all of them
             mpr[0]  <= 8'h00;
             mpr[1]  <= 8'h00;
             mpr[2]  <= 8'h00;

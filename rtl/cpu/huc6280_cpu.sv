@@ -2,59 +2,55 @@
 
 //huc6280 cpu
 //cpu core of the huc6280, the tg16 processor
-//it is a 65C02 with extra instructions
-//block moves, ST0 ST1 ST2, TAM TMA, TST, BSR, register swaps and clears,
-//CSL CSH for the speed and SET for the T flag
+//65C02 with extra instructions
+//block moves: ST0 ST1 ST2, TAM TMA, TST, BSR, register swaps and clears, CSL CSH for the speed and SET for the T flag
 //
-//this file is only the processor, registers, alu and the state machine
-//the mapper, timer, interrupts and io port are in their own files
-//and get wired together in huc6280.sv
+//this module is just the processor, registers, alu and state machine
 //
-//how it runs
-//one state of the state machine is one bus cycle
-//the state machine only moves when ce is 1 so ce sets the cpu speed
-//every cycle the cpu puts out addr and rd, or we and dout
-//for a read it takes din on the clock edge that ends the cycle
-//every instruction takes the same number of cycles as the real chip
-//the bus cycles happen first and then it waits in S_PAD until the count is used up
-//rem is the number of cycles left
+//how it runs:
+//one state of the state machine is a single bus cycle
+//the state machine only moves when ce is high (ce sets cpu speed)
+//each cycle the cpu outputs addr and rd or we and dout
+//for a read it takes in din on the clock edge at the end of the cycle
+//each instruction takes the same number of cycles as the actual chip
+//the bus cycles happen first and then it waits in S_PAD state until the count is done
+//rem = number of cycles left
 //
-//HUC_MODE = 0 makes it a normal 65C02
-//zero page at $0000, stack at $0100, no T flag
-//that is only there so the 6502 and 65C02 test programs can run in simulation
+//HUC_MODE = 0 sets it to a normal 65C02 processor
+//stack at x0100
 
 module huc6280_cpu
     import huc6280_pkg::*;
 #(
-    parameter HUC_MODE = 1'b1            //1 is huc6280, 0 is plain 65C02
+    parameter HUC_MODE = 1'b1            //0 is normal 65C02, 1 is huc6280
 ) (
-    input  logic        clk,             //cpu clock
-    input  logic        reset,           //reset, active high
-    input  logic        ce,              //finish the bus cycle on this clock
+    input  logic        clk,             
+    input  logic        reset,           
+    input  logic        ce,              //finish bus cycle on this clock
 
-    //bus, 16 bit logical address, the mapper changes it outside
-    output logic [15:0] addr,            //address
-    output logic        rd,              //read cycle
-    output logic        we,              //write cycle
-    output logic [7:0]  dout,            //write data
-    input  logic [7:0]  din,             //read data
-    output logic        io_direct,       //ST0 ST1 ST2, address is in bank $FF
+    //bus (16 bit address)
+    output logic [15:0] addr,            
+    output logic        rd,              
+    output logic        we,              
+    output logic [7:0]  dout,            
+    input  logic [7:0]  din,             
+    output logic        io_direct,       //ST0 ST1 ST2, address is in bank
 
     //mapping registers for TAM and TMA
-    output logic        mpr_we,          //TAM writes A to the picked registers
+    output logic        mpr_we,          //TAM writes A to selected registers
     output logic [7:0]  mpr_sel,         //one bit per register
-    output logic [7:0]  mpr_wdata,       //A
+    output logic [7:0]  mpr_wdata,       
     input  logic [7:0]  mpr_rdata,       //register for TMA
 
-    //interrupt requests, already masked
-    input  logic        nmi,             //edge triggered
+    //interrupts
+    input  logic        nmi,             
     input  logic        irq_tiq,         //timer
     input  logic        irq1,            //vdc
     input  logic        irq2,            //expansion and BRK
 
     //status and debug
-    output logic        speed_hi,        //1 after CSH (7.16 MHz), 0 after CSL or reset (1.79 MHz)
-    output logic        sync,            //opcode fetch cycle
+    output logic        speed_hi,        //1 after CSH, 0 after CSL/reset 
+    output logic        sync,            //fetch opcode cycle
     output logic [15:0] dbg_pc,
     output logic [7:0]  dbg_a,
     output logic [7:0]  dbg_x,
@@ -64,87 +60,85 @@ module huc6280_cpu
     output logic [7:0]  dbg_ir
 );
 
-    //on the huc6280 the zero page is at $2000 and the stack is at $2100
+    //zero page at x2000 and stack is at x2100
     localparam logic [7:0] ZP_PAGE = HUC_MODE ? 8'h20 : 8'h00;
     localparam logic [7:0] SP_PAGE = HUC_MODE ? 8'h21 : 8'h01;
 
-    //vectors, the 65C02 test mode uses the 6502 ones
     localparam logic [15:0] V_RESET = HUC_MODE ? VEC_RESET : 16'hFFFC;
     localparam logic [15:0] V_NMI   = HUC_MODE ? VEC_NMI   : 16'hFFFA;
     localparam logic [15:0] V_TIMER = HUC_MODE ? VEC_TIMER : 16'hFFFE;
     localparam logic [15:0] V_IRQ1  = HUC_MODE ? VEC_IRQ1  : 16'hFFFE;
-    localparam logic [15:0] V_IRQ2  = HUC_MODE ? VEC_IRQ2  : 16'hFFFE;   //also BRK
+    localparam logic [15:0] V_IRQ2  = HUC_MODE ? VEC_IRQ2  : 16'hFFFE;
 
-    //states, one for each bus cycle
+    //states
     typedef enum logic [5:0] {
-        S_FETCH,    //read the opcode
-        S_IMPL,     //run a register only instruction
-        S_OP1,      //read operand byte 1
-        S_OP2,      //read operand byte 2
-        S_TSTI,     //TST, read the mask
-        S_PTRL,     //read pointer low byte
-        S_PTRH,     //read pointer high byte
-        S_READ,     //read the memory operand
-        S_WRITE,    //write the memory operand
-        S_TREAD,    //T flag mode, read zero page [X]
-        S_TWRITE,   //T flag mode, write zero page [X]
-        S_STW,      //ST0 ST1 ST2, write to the vdc
-        S_PUSH,     //push a register
-        S_PULL,     //pull a register
+        S_FETCH,    //read opcode
+        S_IMPL,     //run register only instruction
+        S_OP1,      //read first byte of operand
+        S_OP2,      //read second byte of operand
+        S_TSTI,     //read the mask
+        S_PTRL,     //read lower byte of pointer
+        S_PTRH,     //read higher byte of pointer
+        S_READ,     //read memory operand
+        S_WRITE,    //write memory operand
+        S_TREAD,    //read zero page [X]
+        S_TWRITE,   //write zero page [X]
+        S_STW,      //ST0 ST1 ST2, write to vdc
+        S_PUSH,     //push register
+        S_PULL,     //pull register
         S_JSRH,     //JSR BSR, push pc high
         S_JSRL,     //JSR BSR, push pc low
-        S_RTIP,     //RTI, pull the flags
+        S_RTIP,     //RTI, pull flags
         S_RTSL,     //RTS RTI, pull pc low
         S_RTSH,     //RTS RTI, pull pc high
-        S_BRK,      //BRK, skip the extra byte
-        S_INTH,     //interrupt, push pc high
-        S_INTL,     //interrupt, push pc low
-        S_INTP,     //interrupt, push the flags
-        S_VECL,     //read vector low byte
-        S_VECH,     //read vector high byte
-        S_BBREL,    //BBR BBS, read the branch offset
-        S_BLKOP,    //block move, read the 6 operand bytes
-        S_BLKPY,    //block move, push Y
-        S_BLKPA,    //block move, push A
-        S_BLKPX,    //block move, push X
-        S_BLKRD,    //block move, read a byte
-        S_BLKWR,    //block move, write a byte
-        S_BLKWAIT,  //block move, 4 idle cycles per byte
-        S_BLKLX,    //block move, pull X
-        S_BLKLA,    //block move, pull A
-        S_BLKLY,    //block move, pull Y
-        S_PAD       //wait until the cycle count is used up
+        S_BRK,      //BRK, skip extra byte
+        S_INTH,     //interrupt: push pc high
+        S_INTL,     //interrupt: push pc low
+        S_INTP,     //interrupt: push flags
+        S_VECL,     //read low byte of vector
+        S_VECH,     //read high byte vector
+        S_BBREL,    //BBR BBS, read branch offset
+        S_BLKOP,    //block move, read 6 operand bytes
+        S_BLKPY,    //block move: push Y
+        S_BLKPA,    //block move: push A
+        S_BLKPX,    //block move: push X
+        S_BLKRD,    //block move: read a byte
+        S_BLKWR,    //block move: write a byte
+        S_BLKWAIT,  //block move: 4 wait cycles for each byte
+        S_BLKLX,    //block move: pull X
+        S_BLKLA,    //block move: pull A
+        S_BLKLY,    //block move: pull Y
+        S_PAD       //wait until cycle count done
     } state_t;
 
     state_t state;
 
-    //registers the programmer sees
-    logic [15:0] pc;                     //program counter
+    //external registers
+    logic [15:0] pc;                     
     logic [7:0]  a, x, y, s;             //accumulator, index registers, stack pointer
-    logic        fn, fv, ft, fd, fi, fz, fc;     //flags N V T D I Z C, B only exists on the stack
+    logic        fn, fv, ft, fd, fi, fz, fc;     //flags on stack
 
-    //inside registers
-    logic [7:0]  ir;                     //opcode being run
-    logic [7:0]  opl;                    //first operand byte
-    logic [15:0] ea;                     //effective address
-    logic [7:0]  mdr;                    //data holding register
-    logic [7:0]  imm_r;                  //TST mask
-    logic [4:0]  rem;                    //cycles left including this one
+    //internal registers
+    logic [7:0]  ir;                     //opcode
+    logic [7:0]  opl;                    //first byte of operand
+    logic [15:0] ea;                     //address
+    logic [7:0]  mdr;                    //data register
+    logic [7:0]  imm_r;                  
+    logic [4:0]  rem;                    //cycles left (including current)
 
-    logic [15:0] vec;                    //vector for the interrupt
-    logic        brk_flag;               //B bit to push
-    logic        nmi_q;                  //nmi last clock
-    logic        nmi_pend;               //nmi waiting
-    logic        i_prev;                 //I flag before the last instruction
-    logic        i_delay;                //last instruction was CLI, SEI or PLP
+    logic [15:0] vec;                    //interrupt vector
+    logic        brk_flag;               
+    logic        nmi_q;                  
+    logic        nmi_pend;               
+    logic        i_prev;                 
+    logic        i_delay;                
 
-    logic [15:0] blk_src, blk_dst, blk_len;     //block move source, destination, length
-    logic [2:0]  blk_i;                  //operand byte number or idle counter
-    logic        blk_alt;                //flips each byte for TIA and TAI
+    logic [15:0] blk_src, blk_dst, blk_len;     
+    logic [2:0]  blk_i;                  //operand byte number / wait counter
+    logic        blk_alt;                
 
-    //decode
-    //in S_FETCH the opcode is still on din
-    logic [7:0]  dec_ir;                 //opcode to decode
+    //decode (in S_FETCH opcode is still in din)
+    logic [7:0]  dec_ir;                 //opcode
     kind_t       d_kind;
     op_t         d_op;
     amode_t      d_mode;
@@ -166,12 +160,11 @@ module huc6280_cpu
     );
 
     //T flag mode
-    //ADC, AND, EOR, ORA use zero page [X] in place of A
     logic t_mode;
     assign t_mode = HUC_MODE && ft &&
                     (d_op == OP_ADC || d_op == OP_AND || d_op == OP_EOR || d_op == OP_ORA);
 
-    //decimal ADC and SBC take one more cycle
+    
     logic [2:0] dec_extra;
     always_comb begin
         if (fd && (d_op == OP_ADC || d_op == OP_SBC))
@@ -180,8 +173,7 @@ module huc6280_cpu
             dec_extra = 3'd0;
     end
 
-    //branches
-    //opcode bits 7:6 pick the flag and bit 5 is the value it has to be
+    //branches (opcode bits [7:6] pick flag and bit 5 is value)
     logic br_flag;
     logic br_taken;
     always_comb begin
@@ -200,12 +192,12 @@ module huc6280_cpu
             br_taken = (br_flag == ir[5]);
     end
 
-    //branch offsets with the sign copied up
+    //branch offsets with sign copied
     logic [15:0] rel_din, rel_opl;
     assign rel_din = {{8{din[7]}}, din};
     assign rel_opl = {{8{opl[7]}}, opl};
 
-    //BBR BBS RMB SMB, bit number is opcode bits 6:4
+    //BBR BBS RMB SMB, bit number is opcode bits [6:4]
     logic [7:0] bit_mask;
     assign bit_mask = 8'h01 << ir[6:4];
 
@@ -220,7 +212,7 @@ module huc6280_cpu
             abs_index = 8'h00;
     end
 
-    //where to go after the address is known
+    //where to go after address is known
     state_t after_ea;
     always_comb begin
         if (d_kind == K_STORE)
@@ -237,10 +229,8 @@ module huc6280_cpu
     assign blk_tia = (ir == 8'hE3);
     assign blk_tai = (ir == 8'hF3);
 
-    //flags byte for the stack
-    //PHP and BRK push B = 1, interrupts push B = 0
-    //bit 5 is T on the huc6280 and always 1 on a 65C02
-    logic [7:0] p_irq;                   //flags pushed by an interrupt
+    //flags byte for stack
+    logic [7:0] p_irq;                   //flags pushed by interrupt
     logic [7:0] p_brk;                   //flags pushed by PHP and BRK
     always_comb begin
         if (HUC_MODE) begin
@@ -253,11 +243,10 @@ module huc6280_cpu
         end
     end
 
-    //interrupts, checked once per instruction in S_FETCH
-    //CLI, SEI and PLP change I one instruction late like the real chip
-    logic        i_eff;                  //I flag that counts right now
-    logic        int_take;               //take an interrupt
-    logic [15:0] int_vec;                //which vector
+    //interrupts (checked once per instruction in S_FETCH)
+    logic        i_eff;                  //I flag counts right now
+    logic        int_take;               
+    logic [15:0] int_vec;                
 
     always_comb begin
         if (i_delay)
@@ -485,9 +474,8 @@ module huc6280_cpu
     assign mpr_we    = (state == S_OP1) && (d_kind == K_TAM);
 
     //state machine
-    //when an instruction is on its last real cycle it clears T and goes to
-    //S_FETCH, or to S_PAD if it still has cycles left
-    //extra cycles get added to rem for taken branches, decimal mode and T mode
+    //when  instruction is on its last cycle it clears T adn goes to S_FETCH or S_PAD there are still some cycles left
+    //extra cycles get added to rem for branches
     always_ff @(posedge clk) begin
         //nmi is edge triggered, remember a rising edge until it is taken
         nmi_q <= nmi;

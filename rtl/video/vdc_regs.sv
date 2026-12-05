@@ -1,28 +1,28 @@
 `timescale 1ns / 1ps
 
 //vdc regs
-//registers of the video chip, the cpu side of vram, the status bits and irq1
-//the cpu writes a register number to $0 and then the data to $2 (low) and $3 (high)
+//video chip registers, cpu side of vram, status bits and irq1
+//cpu writes a register number to x0 then the data to x2 (low) and x3 (high)
 
 module vdc_regs (
-    input  logic        clk,         //cpu clock
-    input  logic        reset,       //reset
+    input  logic        clk,
+    input  logic        reset,
 
     //cpu bus
-    input  logic        cs,          //cpu is talking to the vdc
-    input  logic        rd,          //read
-    input  logic        we,          //write
-    input  logic        stb,         //one clock strobe
-    input  logic [1:0]  addr,        //$0 to $3
-    input  logic [7:0]  din,         //data from the cpu
-    output logic [7:0]  dout,        //data to the cpu
-    output logic        irq,         //interrupt to the cpu
+    input  logic        cs,
+    input  logic        rd,
+    input  logic        we,
+    input  logic        stb,
+    input  logic [1:0]  addr,        //x0 to x3
+    input  logic [7:0]  din,
+    output logic [7:0]  dout,
+    output logic        irq,
 
     //vram port a
     output logic [14:0] a_addr,      //word address
-    output logic        a_we,        //write
-    output logic [15:0] a_wdata,     //word to write
-    input  logic [15:0] a_rdata,     //word read
+    output logic        a_we,
+    output logic [15:0] a_wdata,
+    input  logic [15:0] a_rdata,
 
     //register values for the drawing side
     output logic [15:0] cr,          //control
@@ -60,23 +60,23 @@ module vdc_regs (
     logic [15:0] sour;               //dma source
     logic [15:0] desr;               //dma destination
     logic [15:0] lenr;               //dma length
-    logic [5:0]  status;             //status bits
+    logic [5:0]  status;
     logic [15:0] inc;                //address step after each vram access
 
-    logic wr_stb;                    //cpu write this clock
-    logic rd_stb;                    //cpu read this clock
+    logic wr_stb;
+    logic rd_stb;
     assign wr_stb = cs & we & stb;
     assign rd_stb = cs & rd & stb;
 
-    //vram jobs waiting for port a
-    logic        wr_pend;            //cpu write waiting
-    logic        rd_pend;            //cpu read waiting
+    //vram jobs waiting on port a
+    logic        wr_pend;
+    logic        rd_pend;
     logic        rd_wait;            //cpu read data comes back this clock
-    logic [15:0] wr_addr, wr_data;   //cpu write job
-    logic [15:0] rd_addr;            //cpu read job
+    logic [15:0] wr_addr, wr_data;
+    logic [15:0] rd_addr;
 
     //vram to vram dma
-    logic        dma_on;             //dma running
+    logic        dma_on;
     logic        dma_phase;          //0 read, 1 write
     logic        ev_dv;              //dma finished
     logic [15:0] dma_src, dma_dst, dma_len;
@@ -108,7 +108,7 @@ module vdc_regs (
         a_wdata = 16'd0;
         if (do_dma_wr) begin
             a_addr  = dma_dst[14:0];
-            a_we    = ~dma_dst[15];          //addresses above 32K do not exist
+            a_we    = ~dma_dst[15];          //addresses above 32K dont exist
             a_wdata = a_rdata;               //word the dma just read
         end
         else if (do_cpu_wr) begin
@@ -206,7 +206,6 @@ module vdc_regs (
             //cpu writes
             if (wr_stb) begin
                 case (addr)
-                    //register number
                     2'd0: ar <= din[4:0];
 
                     //low byte of the register
@@ -272,7 +271,7 @@ module vdc_regs (
                             5'h10: sour[15:8]  <= din;
                             5'h11: desr[15:8]  <= din;
                             5'h12: begin
-                                //length done, start the dma
+                                //length done, start dma
                                 lenr[15:8] <= din;
                                 dma_on     <= 1'b1;
                                 dma_phase  <= 1'b0;
@@ -301,7 +300,7 @@ module vdc_regs (
             end
 
             //status bits
-            //reading $0 clears them but new events still get in
+            //reading x0 clears them but new events still get in
             if (rd_stb && addr == 2'd0)
                 status <= 6'd0;
             if (ev_vd && cr_r[3])
@@ -315,14 +314,13 @@ module vdc_regs (
             if (ev_or && cr_r[1])
                 status[1] <= 1'b1;           //sprite overflow
             if (ev_cr && cr_r[0])
-                status[0] <= 1'b1;           //sprite 0 collision
+                status[0] <= 1'b1;           //sprite 0 colision
         end
     end
 
-    //reads
     always_comb begin
         if (addr == 2'd0)
-            dout = {2'b00, status};          //status
+            dout = {2'b00, status};
         else if (addr == 2'd1)
             dout = 8'h00;
         else if (addr == 2'd2)
@@ -333,7 +331,7 @@ module vdc_regs (
 
     assign irq = (status != 6'd0);           //any status bit makes an interrupt
 
-    //only the bits that are used
+    //only the bits that get used
     assign cr  = cr_r;
     assign rcr = rcr_r[9:0];
     assign bxr = bxr_r[9:0];

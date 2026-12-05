@@ -1,20 +1,20 @@
 `timescale 1ns / 1ps
 
 //hdmi scan
-//640 by 480 output, the picture is 512 by 480 in the middle
+//640 x 480 out, picture is 512 x 480 in the middle
 //each console line is shown twice to get 480 lines
 //a dot is 2 hdmi pixels at 5.37 MHz, 1.5 at 7.16 MHz and 1 at 10.74 MHz
-//that keeps the picture the same width like a tv does
+//keeps the picture the same width (like a tv)
 
 module hdmi_scan (
     input  logic        clk,         //25 MHz pixel clock
-    input  logic        reset,       //reset
+    input  logic        reset,
 
     //frame buffer read port
     output logic [16:0] fb_addr,     //{y, x}
-    input  logic [8:0]  fb_data,     //color, 2 clocks after the address
-    output logic [7:0]  fb_line,     //line number for the dot clock lookup
-    input  logic [1:0]  fb_mode,     //dot clock of that line
+    input  logic [8:0]  fb_data,     //2 clocks after the address
+    output logic [7:0]  fb_line,     //line number for dot clock lookup
+    input  logic [1:0]  fb_mode,
 
     //to hdmi_tx
     output logic [3:0]  red,
@@ -22,18 +22,18 @@ module hdmi_scan (
     output logic [3:0]  blue,
     output logic        hsync,
     output logic        vsync,
-    output logic        vde          //inside the visible area
+    output logic        vde          //inside visible area
 );
 
-    logic [9:0]  drawX, drawY;       //pixel from the vga controller
+    logic [9:0]  drawX, drawY;       //from vga controller
     logic [9:0]  px;                 //x inside the picture
-    logic [19:0] px_x683;            //px times 683
+    logic [19:0] px_x683;            //px * 683
     logic [8:0]  dot;                //frame buffer x
-    logic        hs, vs, de;         //sync from the vga controller
+    logic        hs, vs, de;
     logic        in_pic;             //inside the 512 wide picture
     logic [1:0]  hs_d, vs_d, de_d, pic_d;   //2 clock delays
 
-    //vga controller from the labs
+    //vga controller from labs
     vga_controller vga (
         .pixel_clk     (clk),
         .reset         (reset),
@@ -45,8 +45,8 @@ module hdmi_scan (
         .drawY         (drawY)
     );
 
-    assign in_pic = (drawX >= 10'd64) && (drawX < 10'd576) && (drawY < 10'd480);   //64 pixel border on each side
-    assign px     = drawX - 10'd64;                  //start x at 0
+    assign in_pic = (drawX >= 10'd64) && (drawX < 10'd576) && (drawY < 10'd480);   //64 pixel border each side
+    assign px     = drawX - 10'd64;
 
     assign fb_line = drawY[8:1];                     //each line shows twice
 
@@ -71,7 +71,7 @@ module hdmi_scan (
             fb_addr = 17'd0;                 //border
     end
 
-    //frame buffer data is 2 clocks late so delay the syncs 2 clocks too
+    //frame buffer data is 2 clocks late so delay syncs 2 clocks also
     always_ff @(posedge clk) begin
         if (reset) begin
             hs_d  <= 2'b11;
@@ -92,7 +92,7 @@ module hdmi_scan (
     assign vde   = de_d[1];
 
     //color is GGGRRRBBB
-    //make each 3 bit color 4 bits by copying the top bit to the bottom
+    //make 3 bit color into 4 bits by copying the top bit to the bottom
     always_comb begin
         if (pic_d[1] && de_d[1]) begin
             green = {fb_data[8:6], fb_data[8]};

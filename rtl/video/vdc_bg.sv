@@ -2,34 +2,34 @@
 
 //vdc bg
 //draws the background layer
-//tiles are fetched one tile ahead of the dot being drawn
+//tiles get fetched one tile ahead of the dot being drawn
 
 module vdc_bg (
-    input  logic        clk,         //cpu clock
-    input  logic        reset,       //reset
+    input  logic        clk,
+    input  logic        reset,
 
     input  logic        dot_en,      //one pulse per dot
-    input  logic        dot_pic,     //dot is inside the picture
+    input  logic        dot_pic,     //dot is in the picture
     input  logic        pre_hdw,     //picture starts in 4 dots
-    input  logic        line_latch,  //take the scroll for the next line
+    input  logic        line_latch,  //take the scroll for next line
     input  logic        latch_first, //next line is the first one
 
-    input  logic [9:0]  bxr,         //x scroll
-    input  logic [8:0]  byr,         //y scroll
+    input  logic [9:0]  bxr,
+    input  logic [8:0]  byr,
     input  logic        byr_wr,      //cpu just wrote byr
-    input  logic [7:0]  mwr,         //memory width register, map size
+    input  logic [7:0]  mwr,         //memory width reg (map size)
 
-    //vram port b, the background always gets it
-    output logic        b_req,       //using port b
-    output logic [14:0] b_addr,      //vram address
-    input  logic [15:0] b_rdata,     //vram data
+    //vram port b, background always gets it
+    output logic        b_req,
+    output logic [14:0] b_addr,
+    input  logic [15:0] b_rdata,
 
     //{palette, color}, changes right after dot_en
     output logic [7:0]  bg_pix
 );
 
     //fetch states
-    localparam F_IDLE  = 3'd0;       //nothing to fetch
+    localparam F_IDLE  = 3'd0;
     localparam F_BAT   = 3'd1;       //read the map word
     localparam F_P01   = 3'd2;       //read planes 0 and 1
     localparam F_P23   = 3'd3;       //read planes 2 and 3
@@ -45,17 +45,17 @@ module vdc_bg (
     logic [15:0] cur_p01, cur_p23;   //planes of this tile
     logic [15:0] nxt_p01, nxt_p23;   //planes of the next tile
 
-    logic [2:0]  fstate;             //fetch state
+    logic [2:0]  fstate;
     logic        two;                //fetching the first two tiles of a line
-    logic [3:0]  f_pal;              //palette being fetched
-    logic [11:0] f_tile;             //tile number being fetched
-    logic [15:0] f_p01;              //planes 0 and 1 being fetched
+    logic [3:0]  f_pal;
+    logic [11:0] f_tile;
+    logic [15:0] f_p01;
 
     logic [8:0]  vmask;              //map height mask
     logic [14:0] bat_addr;           //address of the map word
 
     //map is 32, 64 or 128 tiles wide and 32 or 64 tiles tall
-    //map address is {row, column}
+    //map address = {row, column}
     always_comb begin
         if (mwr[5:4] == 2'd0)
             bat_addr = {4'd0, v[8:3], fcol[4:0]};    //32 wide
@@ -70,11 +70,11 @@ module vdc_bg (
             vmask = 9'h0FF;                          //32 tall
     end
 
-    //scroll for the next line is taken at the end of this line (line_latch)
+    //scroll for the next line gets taken at the end of this line (line_latch)
     //a byr write shows up on the next line as byr + 1 like the real vdc
-    //so it does not matter where in the line the cpu wrote it
+    //so it doesnt matter where in the line the cpu wrote it
     logic       y_pend;              //byr was written this line
-    logic [9:0] bxr_l;               //x scroll for the next line
+    logic [9:0] bxr_l;               //x scroll for next line
 
     always_ff @(posedge clk) begin
         if (reset) begin
@@ -123,7 +123,7 @@ module vdc_bg (
     logic [3:0] color;
     logic [2:0] bit_i;
     assign bit_i = 3'd7 - fine;
-    //low byte of a plane word is one plane and the high byte is the other
+    //low byte of a plane word is one plane, high byte is the other
     assign color = {cur_p23[{1'b1, bit_i}], cur_p23[{1'b0, bit_i}], cur_p01[{1'b1, bit_i}], cur_p01[{1'b0, bit_i}]};
 
     always_ff @(posedge clk) begin
@@ -156,12 +156,12 @@ module vdc_bg (
                 fstate <= F_P23;
             end
             else if (fstate == F_P23) begin
-                f_p01  <= b_rdata;                   //planes 0 and 1
+                f_p01  <= b_rdata;
                 fstate <= F_DONE;
             end
             else if (fstate == F_DONE) begin
                 if (two) begin
-                    //first tile of the line goes straight to cur
+                    //first tile of the line goes straight into cur
                     cur_pal <= f_pal;
                     cur_p01 <= f_p01;
                     cur_p23 <= b_rdata;
@@ -178,7 +178,7 @@ module vdc_bg (
                 end
             end
 
-            //start of a line, take the scroll and get the first two tiles
+            //start of a line, grab the scroll and get the first two tiles
             if (pre_hdw) begin
                 v      <= yscr & vmask;
                 fine   <= bxr_l[2:0];
@@ -190,7 +190,7 @@ module vdc_bg (
                 bg_pix <= {cur_pal, color};          //draw a dot
                 fine   <= fine + 3'd1;
                 if (fine == 3'd7) begin
-                    //end of the tile, move to the next one and fetch the one after
+                    //end of the tile, move to the next one and fetch the one after that
                     cur_pal <= nxt_pal;
                     cur_p01 <= nxt_p01;
                     cur_p23 <= nxt_p23;

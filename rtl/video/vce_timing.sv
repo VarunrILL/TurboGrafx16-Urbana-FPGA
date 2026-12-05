@@ -2,33 +2,33 @@
 
 //vce timing
 //makes the dot clock, hsync and vsync for the whole console
-//one line is 2730 cpu clocks and one frame is 263 lines
+//one line = 2730 cpu clocks, one frame = 263 lines
 //also makes the frame buffer write address
 
 module vce_timing #(
-    parameter LINE_CLKS   = 2730,    //clocks per line
-    parameter FRAME_LINES = 263,     //lines per frame
-    parameter HSYNC_CLKS  = 474,     //hsync length
-    parameter VSYNC_LINES = 3,       //vsync length
-    parameter H_START     = 64,      //first dot saved, in 7.16 MHz dots
+    parameter LINE_CLKS   = 2730,
+    parameter FRAME_LINES = 263,
+    parameter HSYNC_CLKS  = 474,
+    parameter VSYNC_LINES = 3,
+    parameter H_START     = 64,      //first dot saved (in 7.16 MHz dots)
     parameter V_START     = 18       //first line saved
 ) (
-    input  logic        clk,         //cpu clock
-    input  logic        reset,       //reset
-    input  logic [1:0]  dot_mode,    //dot clock from the control register
+    input  logic        clk,
+    input  logic        reset,
+    input  logic [1:0]  dot_mode,    //dot clock from control reg
 
     output logic        dot_en,      //one clock pulse per dot
-    output logic        hsync_n,     //hsync, active low
-    output logic        vsync_n,     //vsync, active low
-    output logic [9:0]  dot_x,       //dot number in the line
-    output logic [8:0]  line_y,      //line number
+    output logic        hsync_n,     //active low
+    output logic        vsync_n,     //active low
+    output logic [9:0]  dot_x,       //dot number in line
+    output logic [8:0]  line_y,
 
     //frame buffer window
-    //2048 clocks wide which is 256 dots at 5.37 MHz, 341 at 7.16 MHz or 512 at 10.74 MHz
+    //2048 clocks wide = 256 dots at 5.37 MHz, 341 at 7.16 MHz or 512 at 10.74 MHz
     //240 lines tall
     output logic        fb_we,       //save this dot
-    output logic [8:0]  fb_x,        //x in the frame buffer
-    output logic [7:0]  fb_y,        //y in the frame buffer
+    output logic [8:0]  fb_x,
+    output logic [7:0]  fb_y,
     output logic [16:0] fb_addr      //{y, x}
 );
 
@@ -41,9 +41,9 @@ module vce_timing #(
     logic [9:0]  dx;                 //dots so far in the line
     logic [8:0]  wx;                 //dots saved so far in the line
     logic [3:0]  period;             //clocks per dot
-    logic        in_x;               //inside the window left to right
-    logic        in_y;               //inside the window top to bottom
-    logic [8:0]  y_off;              //line minus V_START
+    logic        in_x;               //inside window left to right
+    logic        in_y;               //inside window top to bottom
+    logic [8:0]  y_off;              //line - V_START
 
     //clocks per dot for 5.37 MHz, 7.16 MHz and 10.74 MHz
     always_comb begin
@@ -64,18 +64,18 @@ module vce_timing #(
             wx   <= 9'd0;
         end
         else if (hcnt == LINE_CLKS - 1) begin
-            //end of the line, start the next one
+            //end of line, start the next
             hcnt <= 12'd0;
             div  <= 4'd0;
             dx   <= 10'd0;
             wx   <= 9'd0;
             if (vcnt == FRAME_LINES - 1)
-                vcnt <= 9'd0;                    //end of the frame
+                vcnt <= 9'd0;                    //end of frame
             else
-                vcnt <= vcnt + 9'd1;             //next line
+                vcnt <= vcnt + 9'd1;
         end
         else begin
-            hcnt <= hcnt + 12'd1;                //next clock
+            hcnt <= hcnt + 12'd1;
 
             //dot divider
             if (div == period - 4'd1)
@@ -93,13 +93,13 @@ module vce_timing #(
         end
     end
 
-    assign dot_en  = (div == 4'd0);              //a new dot starts
-    assign hsync_n = ~(hcnt < HSYNC_CLKS);       //low at the start of a line
-    assign vsync_n = ~(vcnt < VSYNC_LINES);      //low at the start of a frame
+    assign dot_en  = (div == 4'd0);              //new dot starts
+    assign hsync_n = ~(hcnt < HSYNC_CLKS);       //low at start of a line
+    assign vsync_n = ~(vcnt < VSYNC_LINES);      //low at start of a frame
     assign dot_x   = dx;
     assign line_y  = vcnt;
 
-    //the window is the same amount of time on every line like a real tv
+    //window is the same amount of time on every line (like a real tv)
     assign in_x = (hcnt >= WIN_START) && (hcnt < WIN_END);
     assign in_y = (vcnt >= V_START) && (vcnt < V_START + 240);
 

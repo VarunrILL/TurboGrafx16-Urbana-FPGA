@@ -2,33 +2,34 @@
 
 //huc6280 alu
 //8 bit alu
-//two operand functions use a and b, one operand functions use a
-//ADC and SBC do decimal math when dec is 1
-//the cpu makes N and Z from y so they are not outputs here
+//two operand functions use a and b
+//one operand functions use a
+//ADC and SBC do decimal math when dec is high
+//cpu makes N and Z from y so they aren't outputs
 
 module huc6280_alu
     import huc6280_pkg::*;
 (
     input  alu_op_t     op,          //function
-    input  logic [7:0]  a,           //first operand
-    input  logic [7:0]  b,           //second operand
-    input  logic        c_in,        //carry flag in
-    input  logic        dec,         //decimal mode
+    input  logic [7:0]  a,           
+    input  logic [7:0]  b,           
+    input  logic        c_in,        //carry in
+    input  logic        dec,         
     output logic [7:0]  y,           //result
-    output logic        c_out,       //carry flag out
-    output logic        v_out        //overflow flag out
+    output logic        c_out,       //carry out
+    output logic        v_out        //overflow 
 );
 
-    //binary add and subtract, 9 bits so the carry is bit 8
+    //binary add/subtract (9 bits so carry is bit 8)
     logic [8:0] bin_add, bin_sub, bin_cmp;
     assign bin_add = {1'b0, a} + {1'b0, b} + {8'b0, c_in};
     assign bin_sub = {1'b0, a} - {1'b0, b} - {8'b0, ~c_in};
     assign bin_cmp = {1'b0, a} - {1'b0, b};
 
-    //decimal add, add 6 to any digit that went past 9
-    logic [4:0] dadd_lo, dadd_hi;            //each digit added
-    logic [4:0] dadd_lo_adj, dadd_hi_adj;    //each digit fixed
-    logic       dadd_lo_carry;               //low digit carried
+    //decimal add (add 6 to any digit that went past 9)
+    logic [4:0] dadd_lo, dadd_hi;            
+    logic [4:0] dadd_lo_adj, dadd_hi_adj;    
+    logic       dadd_lo_carry;               
     always_comb begin
         dadd_lo       = {1'b0, a[3:0]} + {1'b0, b[3:0]} + {4'b0, c_in};
         dadd_lo_carry = (dadd_lo > 5'd9);
@@ -43,7 +44,7 @@ module huc6280_alu
             dadd_hi_adj = dadd_hi;
     end
 
-    //decimal subtract, take 6 off any digit that borrowed
+    //decimal subtract (take 6 off any digit that borrowed)
     logic [4:0] dsub_lo, dsub_hi;
     logic [4:0] dsub_lo_adj, dsub_hi_adj;
     always_comb begin

@@ -1,21 +1,21 @@
 `timescale 1ns / 1ps
 
 //tg16 psg
-//the sound chip inside the huc6280, it has 6 channels
-//registers are at $0800 to $0809 and the cpu can only write them
-//the psg clock is clk / 12 which is about 3.58 MHz like the real console
-//left and right are signed 16 bit samples
+//audio chip inside huc6280 has 6 channels
+//registers are at x0800 to x0809 and cpu can only write to them
+//the psg clock is clk divided by 12 which is around 3.58 MHz
+//left and right are signed 16 bit binary numbers
 
 module tg16_psg (
-    input  logic               clk,     //cpu clock
-    input  logic               reset,   //reset
+    input  logic               clk,     
+    input  logic               reset,   
 
     //cpu bus
-    input  logic               cs,      //cpu is talking to the psg
-    input  logic               we,      //write
-    input  logic               stb,     //one clock strobe for the access
-    input  logic [3:0]         addr,    //register number
-    input  logic [7:0]         din,     //data from the cpu
+    input  logic               cs,      //cpu is sending data to psg
+    input  logic               we,      
+    input  logic               stb,     
+    input  logic [3:0]         addr,    
+    input  logic [7:0]         din,     
 
     //sound out
     output logic signed [15:0] left,    //left speaker
@@ -39,29 +39,29 @@ module tg16_psg (
     assign psg_ce = (div == 4'd11);   //one pulse every 12 clocks
 
     //registers that are shared by all channels
-    logic [2:0]  sel;        //$0800 which channel the cpu is writing
-    logic [7:0]  main_bal;   //$0801 main volume, left in 7:4 and right in 3:0
-    logic [7:0]  lfo_freq;   //$0808 lfo speed
-    logic [7:0]  lfo_ctrl;   //$0809 lfo mode
+    logic [2:0]  sel;        //x0800 which channel the cpu is writing
+    logic [7:0]  main_bal;   //x0801 main volume, left in 7:4 and right in 3:0
+    logic [7:0]  lfo_freq;   //x0808 lfo speed
+    logic [7:0]  lfo_ctrl;   //x0809 lfo mode
 
     //registers for each channel
-    logic [11:0] freq      [0:5];   //$0802 and $0803 period
-    logic [7:0]  ctrl      [0:5];   //$0804 bit 7 on, bit 6 dda, 4:0 volume
-    logic [7:0]  bal       [0:5];   //$0805 channel volume left and right
-    logic [4:0]  dda       [0:5];   //last value written in dda mode
-    logic [7:0]  noise_ctl [0:5];   //$0807 noise on and noise speed
+    logic [11:0] freq      [0:5];   //x0802 and x0803 period
+    logic [7:0]  ctrl      [0:5];   //x0804 (bit 7 on, bit 6 dda, 4:0 volume)
+    logic [7:0]  bal       [0:5];   //x0805 channel (volume left and right)
+    logic [4:0]  dda       [0:5];
+    logic [7:0]  noise_ctl [0:5];   //x0807 (noise on and noise speed)
 
     //waveform memory
-    //channel 0 uses 0 to 31, channel 1 uses 32 to 63 and so on
+    //channel 0 uses 0 to 31, channel 1 uses 32 to 63, ...
     logic [4:0]  wave [0:191];
 
     //play state for each channel
-    logic [4:0]         idx  [0:5];   //which of the 32 samples is playing
-    logic signed [20:0] tick [0:5];   //counts down to the next sample
+    logic [4:0]         idx  [0:5];   
+    logic signed [20:0] tick [0:5];   //counts down to next sample
 
-    //noise for channels 4 and 5
+    //noiose for channels 4 and 5
     logic [17:0]        seed4, seed5;   //shift registers that make the noise
-    logic signed [11:0] ncnt4, ncnt5;   //counts down to the next shift
+    logic signed [11:0] ncnt4, ncnt5;   //counts down to next shift
 
     //cpu write strobe
     logic wr;
@@ -347,11 +347,11 @@ module tg16_psg (
     always_comb begin
         for (int i = 0; i < 6; i++) begin
             if (i == 4 && noise_ctl[4][7])
-                smp[i] = seed4[0] ? 5'd31 : 5'd0;    //noise is all high or all low
+                smp[i] = seed4[0] ? 5'd31 : 5'd0;    //noise is all hihg or low
             else if (i == 5 && noise_ctl[5][7])
                 smp[i] = seed5[0] ? 5'd31 : 5'd0;
             else if (ctrl[i][6])
-                smp[i] = dda[i];                     //dda value
+                smp[i] = dda[i];                     //da value
             else
                 smp[i] = wave[i * 32 + idx[i]];      //waveform sample
         end
@@ -359,7 +359,7 @@ module tg16_psg (
 
     //stage 1
     //every psg clock save the sample and the volume of each side
-    logic signed [5:0] s_q   [0:5];   //sample minus 16
+    logic signed [5:0] s_q   [0:5];   //sample - 16
     logic [8:0]        lev_l [0:5];   //left volume
     logic [8:0]        lev_r [0:5];   //right volume
 

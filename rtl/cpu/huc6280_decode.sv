@@ -2,25 +2,24 @@
 
 //huc6280 decode
 //instruction decoder, one line for each opcode
-//kind is which group of states the cpu goes through
-//op is what the instruction does
-//mode is the addressing mode
-//cycles is how many cpu cycles the instruction takes
-//taken branches add 2 and block moves are counted by the cpu
-//the table was typed out with the help of tools/gen_decode.py
+//kind = which group of states the cpu goes through
+//op = what the instruction does
+//mode = addressing mode
+//cycles = # of cpu cycles the instruction takes
+//branches add 2 and block moves are counted by cpu
 
 module huc6280_decode
     import huc6280_pkg::*;
 (
     input  logic [7:0]  ir,          //opcode
-    output kind_t       kind,        //instruction kind
+    output kind_t       kind,        //instruction type
     output op_t         op,          //operation
     output amode_t      mode,        //addressing mode
-    output logic [3:0]  cycles       //length in cpu cycles
+    output logic [3:0]  cycles       //# of cpu cycles
 );
 
     always_comb begin
-        //anything not in the table is a 2 cycle NOP
+        //anything not in table is a 2 cycle NOP
         kind   = K_IMPL;
         op     = OP_NOP;
         mode   = AM_IMP;

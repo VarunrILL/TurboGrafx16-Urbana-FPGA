@@ -1,66 +1,67 @@
 `timescale 1ns / 1ps
 
 //huc6280
-//the whole cpu chip, it wires together the cpu core, mapper, timer,
-//interrupt controller and io port and does the address decode
+//this is the whole cpu chip, 
+//wires  the cpu core, mapper, timer, interrupt controller and io port 
+//also does the address decode
 //
 //bus signals
-//bus_addr is the 21 bit physical address, it stays the same for the whole cycle
-//bus_rd and bus_we stay high for the whole cycle
-//bus_stb is a one clock pulse on the last clock of the cycle
-//memory writes when bus_we and bus_stb and its chip select are high
+//bus_addr: 21 bit address, stays same for whole cycle
+//bus_rd / bus_we: stay high for whole cycle
+//bus_stb: one clock pulse on last clock of the cycle
+//Note: memory writes when bus_we and bus_stb and chip select are high
 //the cpu reads bus_din on that same clock
-//rdy low makes the cycle longer
+//rdy low makes cycle longer
 //
 //memory map by bank (bus_addr[20:13])
-//$00 to $7F  game rom       cs_rom
-//$F8 to $FB  work ram       cs_ram
-//$FF         hardware page
-//            $0000 vdc        cs_vdc
-//            $0400 vce        cs_vce
-//            $0800 psg        cs_psg
-//            $0C00 timer      inside this module
-//            $1000 io port    inside this module
-//            $1400 interrupts inside this module
+//x00 to x7F  game rom       cs_rom
+//xF8 to xFB  work ram       cs_ram
+//xFF         hardware page
+//            x0000 vdc        cs_vdc
+//            x0400 vce        cs_vce
+//            x0800 psg        cs_psg
+//            x0C00 timer      inside this module
+//            x1000 io port    inside this module
+//            x1400 interrupts inside this module
 
 module huc6280 #(
-    parameter CLK_DIV    = 6,            //clocks per 7.16 MHz cycle
-    parameter IO_STRETCH = 1'b1,         //vdc and vce accesses take one extra cycle
+    parameter CLK_DIV    = 6,            //# of clocks per 7.16 MHz cycle
+    parameter IO_STRETCH = 1'b1,         //vdc and vce accesses take an extra cycle
     parameter REGION_PCE = 1'b0          //0 is tg16, 1 is pc engine
 ) (
-    input  logic        clk,             //cpu clock
-    input  logic        reset,           //reset
-    input  logic        rdy,             //low holds the bus cycle
+    input  logic        clk,             
+    input  logic        reset,           
+    input  logic        rdy,             
 
-    //system bus
-    output logic [20:0] bus_addr,        //physical address
+    //bus
+    output logic [20:0] bus_addr,        //address
     output logic [7:0]  bus_dout,        //write data
     input  logic [7:0]  bus_din,         //read data
-    output logic        bus_rd,          //read cycle
-    output logic        bus_we,          //write cycle
-    output logic        bus_stb,         //last clock of the cycle
-    output logic        cs_rom,          //chip selects
+    output logic        bus_rd,          
+    output logic        bus_we,          
+    output logic        bus_stb,         
+    output logic        cs_rom,          //chip select
     output logic        cs_ram,
     output logic        cs_vdc,
     output logic        cs_vce,
     output logic        cs_psg,
 
-    //interrupt lines
-    input  logic        irq1,            //from the vdc
-    input  logic        irq2,            //expansion port, not used
-    input  logic        nmi,             //not connected on the console
+    //interrupts
+    input  logic        irq1,            //from vdc
+    input  logic        irq2,            
+    input  logic        nmi,            
 
-    //io port
+    //io ports
     input  logic [3:0]  k,               //joypad lines
     output logic [7:0]  io_out,          //bit 0 SEL, bit 1 CLR
 
     //timing
     output logic        ce_7m,           //7.16 MHz enable for video and sound
     output logic        cpu_en,          //cpu moves on this clock
-    output logic        speed_hi,        //fast mode
+    output logic        speed_hi,        
 
-    //debug
-    output logic        sync,            //opcode fetch cycle
+    //debugging
+    output logic        sync,
     output logic [15:0] dbg_pc,
     output logic [7:0]  dbg_a,
     output logic [7:0]  dbg_x,
@@ -71,8 +72,8 @@ module huc6280 #(
     output logic [63:0] dbg_mpr
 );
 
-    //clock enables
-    logic cpu_ce;                        //cpu cycle enable before rdy and stretch
+    //clock enable
+    logic cpu_ce;                        //cpu cycle enabled before rdy and stretch
 
     huc6280_ce_gen #(.CLK_DIV(CLK_DIV)) u_ce (
         .clk      (clk),
@@ -82,17 +83,17 @@ module huc6280 #(
         .cpu_ce   (cpu_ce)
     );
 
-    //cpu core signals
-    logic [15:0] cpu_addr;               //logical address
+    //cpu signals
+    logic [15:0] cpu_addr;               //address
     logic [7:0]  cpu_dout;               //write data
     logic [7:0]  cpu_din;                //read data
-    logic        cpu_rd, cpu_we;         //read and write
-    logic        cpu_io_direct;          //ST0, ST1, ST2
-    logic        mpr_we;                 //TAM
-    logic [7:0]  mpr_sel;                //TAM and TMA mask
-    logic [7:0]  mpr_wdata;              //TAM data
-    logic [7:0]  mpr_rdata;              //TMA data
-    logic        req_irq1, req_irq2, req_tiq;    //interrupts after the mask
+    logic        cpu_rd, cpu_we;         //read and write enable
+    logic        cpu_io_direct;          
+    logic        mpr_we;                 
+    logic [7:0]  mpr_sel;                
+    logic [7:0]  mpr_wdata;              
+    logic [7:0]  mpr_rdata;              
+    logic        req_irq1, req_irq2, req_tiq;    //interrupts after mask
 
     //cpu core
     huc6280_cpu #(.HUC_MODE(1'b1)) u_cpu (
@@ -124,7 +125,7 @@ module huc6280 #(
         .dbg_ir    (dbg_ir)
     );
 
-    //memory mapper, 16 bit logical to 21 bit physical
+    //memory map, 16 bit logical to 21 bit
     huc6280_mmu u_mmu (
         .clk       (clk),
         .reset     (reset),
@@ -139,30 +140,28 @@ module huc6280 #(
         .dbg_mpr   (dbg_mpr)
     );
 
-    //address decode
-    logic [7:0]  bank;                   //8 KB bank
+    //address decoder
+    logic [7:0]  bank;                   
     logic [12:0] offset;                 //address inside the bank
-    logic        io_bank;                //bank $FF
+    logic        io_bank;                //bank xFF
     logic        sel_timer, sel_ioport, sel_irq;
 
     assign bank   = bus_addr[20:13];
     assign offset = bus_addr[12:0];
 
-    assign cs_rom     = (bank[7] == 1'b0);                   //$00 to $7F
-    assign cs_ram     = (bank[7:2] == 6'b111110);            //$F8 to $FB
-    assign io_bank    = (bank == 8'hFF);                     //$FF
-    assign cs_vdc     = io_bank && (offset[12:10] == 3'd0);  //$0000
-    assign cs_vce     = io_bank && (offset[12:10] == 3'd1);  //$0400
-    assign cs_psg     = io_bank && (offset[12:10] == 3'd2);  //$0800
-    assign sel_timer  = io_bank && (offset[12:10] == 3'd3);  //$0C00
-    assign sel_ioport = io_bank && (offset[12:10] == 3'd4);  //$1000
-    assign sel_irq    = io_bank && (offset[12:10] == 3'd5);  //$1400
+    assign cs_rom     = (bank[7] == 1'b0);                   //x00 to x7F
+    assign cs_ram     = (bank[7:2] == 6'b111110);            //xF8 to xFB
+    assign io_bank    = (bank == 8'hFF);                     //xFF
+    assign cs_vdc     = io_bank && (offset[12:10] == 3'd0);  //x0000
+    assign cs_vce     = io_bank && (offset[12:10] == 3'd1);  //x0400
+    assign cs_psg     = io_bank && (offset[12:10] == 3'd2);  //x0800
+    assign sel_timer  = io_bank && (offset[12:10] == 3'd3);  //x0C00
+    assign sel_ioport = io_bank && (offset[12:10] == 3'd4);  //x1000
+    assign sel_irq    = io_bank && (offset[12:10] == 3'd5);  //x1400
 
-    //bus cycle timing
-    //a cycle ends on cpu_ce, rdy low holds it
-    //vdc and vce accesses take one extra cpu cycle like the real console
+    
     logic slow_access;                   //this cycle needs the extra cycle
-    logic stretch_done;                  //extra cycle already happened
+    logic stretch_done;                  //extra cycle done
 
     assign slow_access = IO_STRETCH && (cpu_rd || cpu_we) && (cs_vdc || cs_vce);
 
@@ -178,15 +177,15 @@ module huc6280 #(
     assign bus_dout = cpu_dout;
     assign bus_rd   = cpu_rd;
     assign bus_we   = cpu_we;
-    assign bus_stb  = cpu_en && (cpu_rd || cpu_we);  //last clock of a read or write
+    assign bus_stb  = cpu_en && (cpu_rd || cpu_we);  //last clock of read or write
 
-    //parts inside the chip
+    
     logic       int_wr;                  //write strobe
     logic [6:0] timer_value;             //timer count
     logic       tiq;                     //timer interrupt
-    logic       tiq_ack;                 //clear the timer interrupt
+    logic       tiq_ack;                 //clear timer interrupt
     logic [2:0] irq_mask, irq_status;    //interrupt registers
-    logic [7:0] ioport_rdata;            //io port read
+    logic [7:0] ioport_rdata;     
 
     assign int_wr = cpu_we && cpu_en;
 
@@ -229,35 +228,32 @@ module huc6280 #(
         .rdata     (ioport_rdata)
     );
 
-    //read data
-    //the timer, io port and interrupt registers do not drive all 8 bits
-    //the missing bits come from io_buf which is the last byte on that bus
-    //some games depend on this
-    logic [7:0] io_buf;                  //last byte on the internal bus
-    logic       sel_internal;            //reading something inside the chip
-    logic [7:0] internal_rdata;          //what it reads
+
+    logic [7:0] io_buf;                  //last byte on internal bus
+    logic       sel_internal;            
+    logic [7:0] internal_rdata;          
 
     assign sel_internal = cs_psg || sel_timer || sel_ioport || sel_irq;
 
     always_comb begin
-        internal_rdata = io_buf;                             //psg can not be read
+        internal_rdata = io_buf;                             //psg can't be read
         if (sel_timer) begin
-            internal_rdata = {io_buf[7], timer_value};       //timer count
+            internal_rdata = {io_buf[7], timer_value};       //timer counter
         end
         else if (sel_ioport) begin
             internal_rdata = ioport_rdata;                   //joypad
         end
         else if (sel_irq) begin
             if (offset[1:0] == 2'd2)
-                internal_rdata = {io_buf[7:3], irq_mask};    //$1402
+                internal_rdata = {io_buf[7:3], irq_mask};    
             else if (offset[1:0] == 2'd3)
-                internal_rdata = {io_buf[7:3], irq_status};  //$1403
+                internal_rdata = {io_buf[7:3], irq_status};  
             else
                 internal_rdata = io_buf;
         end
     end
 
-    //inside reads come from the chip, everything else from the bus
+    //internal reads come from chip, everything else from bus
     always_comb begin
         if (sel_internal)
             cpu_din = internal_rdata;
@@ -265,7 +261,7 @@ module huc6280 #(
             cpu_din = bus_din;
     end
 
-    //remember the last byte on the internal bus
+    //keep last byte on the internal bus
     always_ff @(posedge clk) begin
         if (reset) begin
             io_buf <= 8'hFF;

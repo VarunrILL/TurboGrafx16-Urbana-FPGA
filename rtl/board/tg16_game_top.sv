@@ -1,17 +1,17 @@
 `timescale 1ns / 1ps
 
 //tg16 game top
-//top level for the full console on the urbana board
-//at power on the sd card loader copies 8 MB from the sd card into ddr3
-//that is 8 game slots of 1 MB each
-//the cpu reads its rom through the rom cache
-//SW[4:2] picks the game slot when the console is reset
+//top level for the full console
+//at power on sd card loader copies 8 MB from the card into ddr3
+//thats 8 game slots of 1 MB
+//cpu reads its rom through the rom cache
+//SW[4:2] picks the slot when the console resets
 
 module tg16_game_top (
     input  logic        Clk,                 //100 MHz board clock
-    input  logic        reset_rtl_0,         //BTN0 reset
-    input  logic        btn_vol_down,        //BTN1 volume down
-    input  logic        btn_vol_up,          //BTN2 volume up
+    input  logic        reset_rtl_0,         //BTN0
+    input  logic        btn_vol_down,        //BTN1
+    input  logic        btn_vol_up,          //BTN2
 
     //usb keyboard
     input  logic [0:0]  gpio_usb_int_tri_i,
@@ -70,14 +70,14 @@ module tg16_game_top (
     output logic        spk_r
 );
 
-    logic reset_ah;                          //reset, active high
+    logic reset_ah;
     logic clk_cpu;                           //43 MHz console clock
-    logic clk_pix;                           //25 MHz hdmi pixel clock
+    logic clk_pix;                           //25 MHz pixel clock
     logic clk_pix5;                          //125 MHz hdmi bit clock
-    logic clk_ref;                           //200 MHz for the mig
-    logic locked;                            //clocks are stable
-    logic [31:0] keycode0_gpio;              //joypad byte from the microblaze
-    logic [31:0] keycode1_gpio;              //not used
+    logic clk_ref;                           //200 MHz for mig
+    logic locked;
+    logic [31:0] keycode0_gpio;              //joypad byte from microblaze
+    logic [31:0] keycode1_gpio;              //unused
 
     assign reset_ah = reset_rtl_0;           //button is already active high
 
@@ -103,26 +103,26 @@ module tg16_game_top (
         .clk_ref                  (clk_ref)
     );
 
-    //ddr3 signals, all on ui_clk
-    logic        ui_clk;                     //mig user clock
-    logic        ui_rst;                     //mig user reset
-    logic        calib_done;                 //ddr3 is ready
-    logic [26:0] app_addr, ld_addr;          //mig address, loader address
-    logic [2:0]  app_cmd, ld_cmd;            //mig command, loader command
-    logic        app_en, ld_en;              //command valid
-    logic        app_rdy;                    //mig took the command
-    logic [63:0] app_rd_data;                //read data
-    logic [63:0] app_wdf_data;               //write data
+    //ddr3 signals (all on ui_clk)
+    logic        ui_clk;
+    logic        ui_rst;
+    logic        calib_done;                 //ddr3 ready
+    logic [26:0] app_addr, ld_addr;
+    logic [2:0]  app_cmd, ld_cmd;
+    logic        app_en, ld_en;
+    logic        app_rdy;
+    logic [63:0] app_rd_data;
+    logic [63:0] app_wdf_data;
     logic        app_rd_data_end;
     logic        app_rd_data_valid;
     logic        app_wdf_end;
     logic        app_wdf_wren;
     logic        app_wdf_rdy;
-    logic        ram_init_done;              //loader finished
-    logic        ram_init_error;             //loader had an sd error
+    logic        ram_init_done;
+    logic        ram_init_error;             //sd error
 
     //ddr3 controller
-    //clk_ref is the 200 MHz clock from the clock wizard
+    //clk_ref is the 200 MHz from the clock wizard
     mig_7series_0 u_mig (
         .ddr3_addr           (ddr3_addr),
         .ddr3_ba             (ddr3_ba),
@@ -163,18 +163,18 @@ module tg16_game_top (
         .sys_clk_n           (sys_clk_n),
         .clk_ref_i           (clk_ref),
         .device_temp         (),
-        .sys_rst             (~locked)       //hold the mig until the clocks lock
+        .sys_rst             (~locked)       //hold mig until clocks lock
     );
 
     //loader watchdog
-    //if nothing is written to ddr3 for 3 s or the sd card has an error, start over
+    //if nothing is written to ddr3 for 3 s or the sd card errors, start over
     //only restart between writes so the mig never gets half a write
-    //3 s is long enough for the card to start up
+    //3 s is enough for the card to boot up
     localparam LOAD_TIMEOUT = 32'd487_500_000;   //3 s of ui_clk
 
-    logic [31:0] ld_timer;                   //time since the last write
-    logic        ld_restart;                 //pulse that restarts the loader
-    logic [3:0]  ld_tries;                   //how many restarts
+    logic [31:0] ld_timer;                   //time since last write
+    logic        ld_restart;                 //restarts the loader
+    logic [3:0]  ld_tries;                   //number of restarts
 
     always_ff @(posedge ui_clk) begin
         if (ui_rst || !calib_done) begin
@@ -185,22 +185,22 @@ module tg16_game_top (
         else begin
             ld_restart <= 1'b0;
             if (ram_init_done || ld_restart || (ld_en && app_rdy)) begin
-                ld_timer <= 32'd0;                       //done or progress, clear the timer
+                ld_timer <= 32'd0;                       //done or progress so clear timer
             end
             else if ((ram_init_error || ld_timer == LOAD_TIMEOUT) && !ld_en && !app_wdf_wren) begin
-                ld_restart <= 1'b1;                      //stuck, restart it
+                ld_restart <= 1'b1;                      //stuck, restart
                 ld_timer   <= 32'd0;
                 if (ld_tries != 4'hF)
-                    ld_tries <= ld_tries + 4'd1;         //count the restart
+                    ld_tries <= ld_tries + 4'd1;
             end
             else if (ld_timer != LOAD_TIMEOUT) begin
-                ld_timer <= ld_timer + 32'd1;            //keep counting
+                ld_timer <= ld_timer + 32'd1;
             end
         end
     end
 
     //sd card loader
-    //copies 8 MB which is slots 0 to 7
+    //copies 8 MB (slots 0 to 7)
     sdcard_init #(
         .MAX_RAM_ADDRESS (27'h0400000),
         .SDHC            (1'b1)
@@ -224,12 +224,12 @@ module tg16_game_top (
     );
 
     //cache to ddr3 handshake
-    logic         line_req;                  //cache wants a line
-    logic         line_ack;                  //line is ready
-    logic [18:0]  req_line;                  //which line
-    logic [127:0] line_data;                 //the 16 bytes
+    logic         line_req;
+    logic         line_ack;
+    logic [18:0]  req_line;
+    logic [127:0] line_data;
 
-    //reads rom lines out of ddr3 after the loader is done
+    //reads rom lines out of ddr3 after loader is done
     ddr3_rom_port u_port (
         .clk               (ui_clk),
         .reset             (ui_rst),
@@ -251,28 +251,28 @@ module tg16_game_top (
     );
 
     //console reset
-    //held while the button is down, the clocks are not locked, or the games are not loaded
-    logic [7:0] rst_pipe = 8'hFF;            //starts in reset
+    //held while button is down, clocks arent locked, or games arent loaded yet
+    logic [7:0] rst_pipe = 8'hFF;
     logic       cpu_reset;
     logic       loaded;                      //games are in ddr3
 
     cdc_sync #(.WIDTH(1)) u_sync_load (.clk(clk_cpu), .d(ram_init_done), .q(loaded));
 
     always_ff @(posedge clk_cpu) begin
-        rst_pipe <= {rst_pipe[6:0], (reset_ah | ~locked | ~loaded)};   //shift in the reset
+        rst_pipe <= {rst_pipe[6:0], (reset_ah | ~locked | ~loaded)};
     end
 
-    assign cpu_reset = rst_pipe[7];          //reset stays on for 8 clocks after
+    assign cpu_reset = rst_pipe[7];          //reset stays on 8 clocks after
 
     //hdmi side reset
     logic pix_reset;
     cdc_sync #(.WIDTH(1)) u_sync_pixrst (.clk(clk_pix), .d(reset_ah | ~locked), .q(pix_reset));
 
     //joypad and switches into clk_cpu
-    logic [7:0] pad_usb;                     //from the keyboard
+    logic [7:0] pad_usb;                     //from keyboard
     logic [7:0] pad_sw;                      //from SW[15:8]
-    logic [7:0] pad;                         //both together
-    logic [1:0] sw_sync;                     //SW[1:0]
+    logic [7:0] pad;
+    logic [1:0] sw_sync;
 
     cdc_sync #(.WIDTH(8))  u_sync_pad (.clk(clk_cpu), .d(keycode0_gpio[7:0]), .q(pad_usb));
     cdc_sync #(.WIDTH(10)) u_sync_sw  (.clk(clk_cpu), .d({SW[15:8], SW[1:0]}), .q({pad_sw, sw_sync}));
@@ -280,7 +280,7 @@ module tg16_game_top (
     assign pad = pad_usb | pad_sw;           //either one presses the button
 
     //game slot
-    //only changes while the console is in reset
+    //only changes while console is in reset
     logic [2:0] slot_sw;
     logic [2:0] slot;
 
@@ -294,7 +294,7 @@ module tg16_game_top (
     //cpu bus signals
     logic [20:0] bus_addr;
     logic [7:0]  bus_dout;
-    logic [7:0]  ext_din;                    //data from the video chips
+    logic [7:0]  ext_din;                    //data from video chips
     logic [7:0]  vce_dout;
     logic [7:0]  vdc_dout;
     logic        bus_rd, bus_we, bus_stb;
@@ -308,7 +308,7 @@ module tg16_game_top (
     logic        speed_hi;
 
     //cpu, ram and joypad
-    //rom is outside so EXT_ROM is 1
+    //rom is outside so EXT_ROM = 1
     tg16_cpu_system #(
         .ROM_ADDR_W (20),
         .CLK_DIV    (6),
@@ -316,7 +316,7 @@ module tg16_game_top (
     ) u_system (
         .clk       (clk_cpu),
         .reset     (cpu_reset),
-        .run       (~sw_sync[0]),            //SW0 up freezes the cpu
+        .run       (~sw_sync[0]),            //SW0 up freezes cpu
         .pad       (pad),
         .bus_addr  (bus_addr),
         .bus_dout  (bus_dout),
@@ -349,7 +349,7 @@ module tg16_game_top (
     );
 
     //sound
-    logic signed [15:0] psg_l, psg_r;        //samples from the psg
+    logic signed [15:0] psg_l, psg_r;        //samples from psg
     logic               mute;                //SW6 up mutes
 
     tg16_psg u_psg (
@@ -367,13 +367,13 @@ module tg16_game_top (
     cdc_sync #(.WIDTH(1)) u_sync_mute (.clk(clk_cpu), .d(SW[6]), .q(mute));
 
     //volume buttons
-    //BTN1 is down and BTN2 is up, 8 levels
-    //the buttons are only checked every 2^19 clocks (12 ms) so bouncing counts once
-    logic [1:0]  btn_s;                      //buttons after the synchronizer
-    logic [1:0]  btn_q;                      //buttons at the last check
-    logic [1:0]  btn_prev;                   //buttons at the check before that
-    logic [18:0] btn_timer;                  //12 ms timer
-    logic [2:0]  vol;                        //volume level
+    //BTN1 down, BTN2 up, 8 levels
+    //buttons only checked every 2^19 clocks (~12 ms) so bouncing only counts once
+    logic [1:0]  btn_s;                      //after sync
+    logic [1:0]  btn_q;                      //buttons at last check
+    logic [1:0]  btn_prev;                   //buttons at the check before
+    logic [18:0] btn_timer;
+    logic [2:0]  vol;
     logic [26:0] vol_show;                   //counts down 2 s of showing the level
 
     cdc_sync #(.WIDTH(2)) u_sync_btn (.clk(clk_cpu), .d({btn_vol_up, btn_vol_down}), .q(btn_s));
@@ -383,13 +383,13 @@ module tg16_game_top (
             btn_timer <= 19'd0;
             btn_q     <= 2'b00;
             btn_prev  <= 2'b00;
-            vol       <= 3'd4;               //start at level 4
+            vol       <= 3'd4;               //start at 4
             vol_show  <= 27'd0;
         end
         else begin
             btn_timer <= btn_timer + 19'd1;
 
-            //look at the buttons when the timer wraps
+            //look at the buttons when timer wraps
             if (btn_timer == 19'd0) begin
                 btn_prev <= btn_q;
                 btn_q    <= btn_s;
@@ -398,11 +398,11 @@ module tg16_game_top (
             //one clock later check for a new press
             if (btn_timer == 19'd1) begin
                 if (btn_q[0] && !btn_prev[0] && vol != 3'd0) begin
-                    vol      <= vol - 3'd1;          //quieter
+                    vol      <= vol - 3'd1;
                     vol_show <= 27'd87_000_000;      //show it for 2 s
                 end
                 else if (btn_q[1] && !btn_prev[1] && vol != 3'd7) begin
-                    vol      <= vol + 3'd1;          //louder
+                    vol      <= vol + 3'd1;
                     vol_show <= 27'd87_000_000;
                 end
                 else if (btn_q[0] && !btn_prev[0]) begin
@@ -413,7 +413,6 @@ module tg16_game_top (
                 end
             end
 
-            //count the 2 s down
             if (vol_show != 27'd0 && btn_timer != 19'd1)
                 vol_show <= vol_show - 27'd1;
         end
@@ -440,7 +439,7 @@ module tg16_game_top (
     );
 
     //rom cache
-    logic [11:0] miss_frame;                 //cache misses last frame
+    logic [11:0] miss_frame;
 
     rom_cache u_cache (
         .clk        (clk_cpu),
@@ -460,7 +459,7 @@ module tg16_game_top (
         .miss       ()
     );
 
-    //read data from the video chips
+    //read data from video chips
     always_comb begin
         if (cs_vdc)
             ext_din = vdc_dout;
@@ -470,7 +469,7 @@ module tg16_game_top (
             ext_din = 8'hFF;
     end
 
-    //vdc, the video chip that draws the background and sprites
+    //vdc, draws the background and sprites
     logic [8:0] vdc_pixel;
 
     tg16_vdc vdc (
@@ -490,7 +489,7 @@ module tg16_game_top (
         .pixel   (vdc_pixel)
     );
 
-    //vce, the color chip, it writes the frame buffer
+    //vce (color chip), writes the frame buffer
     logic        fb_we;
     logic [16:0] fb_waddr, fb_raddr;
     logic [7:0]  fb_rline;
@@ -518,7 +517,7 @@ module tg16_game_top (
     );
 
     //frame buffer
-    //written on clk_cpu and read on clk_pix
+    //written on clk_cpu, read on clk_pix
     framebuffer fb (
         .wclk  (clk_cpu),
         .we    (fb_we),
@@ -574,17 +573,17 @@ module tg16_game_top (
     );
 
     //debug with SW5 up
-    //hex A is the reset vector the loader wrote into ddr3 for slot 0
-    //hex B is the reset vector the cpu read back
-    //both should be the game's vector, E000 for bomberman
+    //hex A = reset vector the loader wrote into ddr3 for slot 0
+    //hex B = reset vector the cpu read back
+    //both should match the games vector (E000 for bomberman)
     //dEAd on hex A means the loader never wrote that line
     logic        vec_grab;                   //next write is the vector line
-    logic [15:0] vec_wr;                     //vector the loader wrote
-    logic [15:0] vec_wr_s;                   //same thing on clk_cpu
-    logic [15:0] vec_rd;                     //vector the cpu read
+    logic [15:0] vec_wr;
+    logic [15:0] vec_wr_s;                   //vec_wr on clk_cpu
+    logic [15:0] vec_rd;
     logic [15:0] hex_a_value;
     logic [15:0] hex_b_value;
-    logic        dbg_sw;                     //SW5
+    logic        dbg_sw;
 
     always_ff @(posedge ui_clk) begin
         if (ui_rst) begin
@@ -592,12 +591,12 @@ module tg16_game_top (
             vec_wr   <= 16'hDEAD;
         end
         else begin
-            //rom line $1FF0 of slot 0 is ddr3 word $FF8
-            //its first write has bytes $1FF8 to $1FFF
+            //rom line x1FF0 of slot 0 is ddr3 word xFF8
+            //its first write has bytes x1FF8 to x1FFF
             if (!ram_init_done && ld_en && app_rdy && ld_cmd == 3'b000 && ld_addr == 27'h0000FF8)
                 vec_grab <= 1'b1;
             if (vec_grab && app_wdf_wren && app_wdf_rdy) begin
-                vec_wr   <= app_wdf_data[63:48];     //bytes $1FFE and $1FFF
+                vec_wr   <= app_wdf_data[63:48];     //bytes x1FFE and x1FFF
                 vec_grab <= 1'b0;
             end
         end
@@ -606,19 +605,19 @@ module tg16_game_top (
     cdc_sync #(.WIDTH(16)) u_sync_vec (.clk(clk_cpu), .d(vec_wr), .q(vec_wr_s));
     cdc_sync #(.WIDTH(1))  u_sync_dbg (.clk(clk_cpu), .d(SW[5]), .q(dbg_sw));
 
-    //catch the cpu reading $1FFE and $1FFF
+    //catch the cpu reading x1FFE and x1FFF
     always_ff @(posedge clk_cpu) begin
         if (bus_stb && bus_rd && cs_rom && bus_addr[19:1] == 19'h00FFF) begin
             if (bus_addr[0])
-                vec_rd[15:8] <= rom_din;     //high byte
+                vec_rd[15:8] <= rom_din;
             else
-                vec_rd[7:0]  <= rom_din;     //low byte
+                vec_rd[7:0]  <= rom_din;
         end
     end
 
     //while loading
     //hex A counts up to 8000 as the 8 MB come in
-    //left digit of hex B is the number of restarts
+    //left digit of hex B = number of restarts
     logic [15:0] ld_prog;
     logic [15:0] ld_prog_s;
     logic [3:0]  ld_tries_s;
@@ -634,7 +633,7 @@ module tg16_game_top (
         else if (dbg_sw)
             hex_a_value = vec_wr_s;              //debug vector
         else
-            hex_a_value = pc;                    //program counter
+            hex_a_value = pc;
     end
 
     //what hex B shows
@@ -646,7 +645,7 @@ module tg16_game_top (
         else if (dbg_sw)
             hex_b_value = vec_rd;                           //debug vector
         else if (sw_sync[1])
-            hex_b_value = {reg_a, reg_p};                   //A and the flags
+            hex_b_value = {reg_a, reg_p};                   //A and flags
         else
             hex_b_value = {1'b0, slot, miss_frame};         //slot and cache misses
     end
@@ -667,8 +666,8 @@ module tg16_game_top (
         .hex_grid (hex_gridB)
     );
 
-    //irq1 is too short to see on an led so flip the led on each one
-    logic irq_d;                             //irq last clock
+    //irq1 is too short to see on an led so toggle the led each time
+    logic irq_d;
     logic irq_led;
 
     always_ff @(posedge clk_cpu) begin
@@ -679,19 +678,18 @@ module tg16_game_top (
         else begin
             irq_d <= vdc_irq;
             if (vdc_irq && !irq_d)
-                irq_led <= ~irq_led;         //flip on the rising edge
+                irq_led <= ~irq_led;         //flip on rising edge
         end
     end
 
-    //leds
-    assign LED[7:0]  = keycode0_gpio[7:0];   //joypad byte
+    assign LED[7:0]  = keycode0_gpio[7:0];
     assign LED[8]    = (ld_tries != 4'd0);   //loader had to restart
     assign LED[9]    = ram_init_error;       //sd card error
     assign LED[10]   = ram_init_done;        //games loaded
     assign LED[11]   = calib_done;           //ddr3 ready
-    assign LED[12]   = irq_led;              //video interrupts happening
-    assign LED[13]   = ~sw_sync[0];          //cpu running
-    assign LED[14]   = speed_hi;             //cpu in fast mode
-    assign LED[15]   = locked;               //clocks locked
+    assign LED[12]   = irq_led;              //video interupts happening
+    assign LED[13]   = ~sw_sync[0];
+    assign LED[14]   = speed_hi;
+    assign LED[15]   = locked;
 
 endmodule
