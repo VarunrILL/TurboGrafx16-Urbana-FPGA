@@ -1,4 +1,6 @@
 ################################################################################
+## AI generated, gave AI the rtl files and explained which inputs should 
+## be where, it generated this file accordingly
 ## tg16_game.xdc
 ##
 ## The ONLY constraints file needed for tg16_game_top (disable tg16_video.xdc).
