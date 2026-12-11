@@ -1,3 +1,11 @@
+/*
+The interrupt controller is almost directly copied from the documentation, but done so manually without AI. The only differences from the original are 
+that the _cpu module we created with AI handles the priority and vectors based on addresses wereas it was done in this file in the original implemeenatiation, 
+and additionally we decided to only clear the mask to 0 which keeps everything enabled, different from the orignial implementation
+
+*/
+
+
 `timescale 1ns / 1ps
 
 //huc6280 irq
