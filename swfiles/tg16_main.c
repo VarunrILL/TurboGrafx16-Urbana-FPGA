@@ -1,4 +1,8 @@
 /*
+This file was written with a combination of both manual input and AI generated output, where AI was used to add all the debugging portions
+of the code. The original was written by hand and then polished by AI.
+
+
  * tg16_main.c
  *
  * MicroBlaze program for the TurboGrafx-16 project.
