@@ -1,3 +1,7 @@
+/*
+This file was written manually, modifiying ideas from lecture, as well as timing numbers found online
+*/
+
 `timescale 1ns / 1ps
 
 //vce timing
