@@ -1,3 +1,6 @@
+/*This file was written manually based on software implementation and cpu documentation*/
+
+
 `timescale 1ns / 1ps
 
 //huc6280 mmu
@@ -40,54 +43,26 @@ module huc6280_mmu (
 
     //TMA, the highest register picked wins, none picked reads the buffer
     always_comb begin
-        if (mpr_sel[7])
-            mpr_rdata = mpr[7];
-        else if (mpr_sel[6])
-            mpr_rdata = mpr[6];
-        else if (mpr_sel[5])
-            mpr_rdata = mpr[5];
-        else if (mpr_sel[4])
-            mpr_rdata = mpr[4];
-        else if (mpr_sel[3])
-            mpr_rdata = mpr[3];
-        else if (mpr_sel[2])
-            mpr_rdata = mpr[2];
-        else if (mpr_sel[1])
-            mpr_rdata = mpr[1];
-        else if (mpr_sel[0])
-            mpr_rdata = mpr[0];
-        else
-            mpr_rdata = mpr_buf;
+        mpr_rdata = mpr_buf;
+        for (int i = 0; i < 8; i++)
+            if (mpr_sel[i]) mpr_rdata = mpr[i];    //later matches override, so the highest wins
     end
 
     //TAM
     always_ff @(posedge clk) begin
         if (reset) begin
-            //the real chpi only clears MPR7 so reset vector comes from bank 0
-            //clear all of them
-            mpr[0]  <= 8'h00;
-            mpr[1]  <= 8'h00;
-            mpr[2]  <= 8'h00;
-            mpr[3]  <= 8'h00;
-            mpr[4]  <= 8'h00;
-            mpr[5]  <= 8'h00;
-            mpr[6]  <= 8'h00;
-            mpr[7]  <= 8'h00;
+            //the real chip only clears MPR7 so the reset vector comes from bank 0, we clear all of them
+            mpr     <= '{default: 8'h00};
             mpr_buf <= 8'h00;
         end
         else if (ce && mpr_we) begin
-            if (mpr_sel[0]) mpr[0] <= mpr_wdata;
-            if (mpr_sel[1]) mpr[1] <= mpr_wdata;
-            if (mpr_sel[2]) mpr[2] <= mpr_wdata;
-            if (mpr_sel[3]) mpr[3] <= mpr_wdata;
-            if (mpr_sel[4]) mpr[4] <= mpr_wdata;
-            if (mpr_sel[5]) mpr[5] <= mpr_wdata;
-            if (mpr_sel[6]) mpr[6] <= mpr_wdata;
-            if (mpr_sel[7]) mpr[7] <= mpr_wdata;
+            for (int i = 0; i < 8; i++)
+                if (mpr_sel[i]) mpr[i] <= mpr_wdata;
             mpr_buf <= mpr_wdata;
         end
     end
 
+    
     assign dbg_mpr = {mpr[7], mpr[6], mpr[5], mpr[4], mpr[3], mpr[2], mpr[1], mpr[0]};
 
 endmodule
