@@ -1,3 +1,5 @@
+//Written manually, had to learn how to read mem files in order to create this file
+
 `timescale 1ns / 1ps
 
 //tg16 rom
