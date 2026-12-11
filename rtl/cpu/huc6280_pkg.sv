@@ -1,3 +1,10 @@
+/* 
+We decided to approach designing and implementing the CPU by first writing as many submodules as we could on our own, then for some of the more complex files that
+require SystemVerilog knowledge far outside what we believed was the scope of this class, we decided to let AI generate it.
+In order to combine all these modules, AI created this file for us as well, a package file which gave us names that we would need in some or all of the files
+and we used these logic names when coding the files
+*/
+
 `timescale 1ns / 1ps
 
 //huc6280 package
