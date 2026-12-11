@@ -1,3 +1,7 @@
+/*For the top level file, we found it easiest to have AI generate the file based on the other submodules we had written,
+it saved us much time as much of the file is initalizing the submodule blocks with the same logic names
+*/
+
 `timescale 1ns / 1ps
 
 //tg16 game top
