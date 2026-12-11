@@ -1,3 +1,7 @@
+/*
+This file was written manually, based off alu documentation in the huc6280 documentation and the software implementation
+*/
+
 `timescale 1ns / 1ps
 
 //huc6280 alu
