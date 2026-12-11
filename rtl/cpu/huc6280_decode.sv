@@ -1,3 +1,8 @@
+/*
+This file was written manually, where each state was already implemented simialry in the software implementation,
+and we simply rewrote it to fit in SystemVerilog context. (A non AI repeater tool was used in order to reduce the time extensive task)
+*/
+
 `timescale 1ns / 1ps
 
 //huc6280 decode
