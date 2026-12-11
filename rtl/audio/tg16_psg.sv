@@ -1,30 +1,11 @@
 //This file was generated using the following AI prompt:
-/* Can you write me a SystemVerilog module called tg16_psg? It's the 6 channel sound chip (PSG) from the TurboGrafx-16 for my FPGA project. The CPU can only write to it, and it outputs a signed 16 bit left and right sample.
+/* Write me a SystemVerilog module called tg16_psg, the 6 channel sound chip from the TurboGrafx-16, for my FPGA project.
 
-Ports:
-input logic clk, input logic reset, input logic cs, input logic we, input logic stb, input logic [3:0] addr, input logic [7:0] din, output logic signed [15:0] left, output logic signed [15:0] right
- 
-A write happens when cs, we and stb are all 1. The whole chip only steps on a psg_ce pulse that I make by counting 0 to 11, so it runs at clk / 12 (about 3.58 MHz from my 43 MHz clock).
+Ports: clk, reset, cs, we, stb, addr[3:0], din[7:0] in, and signed 16 bit left and right out. A write happens when cs, we and stb are all 1.
 
-Registers (addr):
-- 0: which channel the CPU is writing (0 to 5)
-- 1: main volume, left in bits 7:4 and right in 3:0
-- 2 and 3: the 12 bit period of the selected channel (low 8 bits, then high 4 bits)
-- 4: channel control, bit 7 is on, bit 6 is DDA mode, bits 4:0 are the channel volume. If DDA goes from 1 to 0, reset that channel's wave index to 0. If the channel turns on, reload its counter.
-- 5: channel left and right volume, same layout as the main volume
-- 6: waveform data. In DDA mode this sets the value the channel plays. Otherwise it writes a 5 bit sample into that channel's 32 sample waveform, and the index only moves forward while the channel is off.
-- 7: noise control for channels 4 and 5 (bit 7 on, bits 4:0 speed)
-- 8 and 9: LFO speed and LFO control
+Make a psg_ce pulse every 12 clocks and only step the sound on that. The registers are: 0 picks the channel, 1 is main volume, 2 and 3 are a 12 bit period, 4 is on/DDA/volume, 5 is left/right balance, 6 writes the 32 sample 5 bit waveform (or the DDA value), 7 is noise for channels 4 and 5, and 8 and 9 are the LFO, where channel 1 bends channel 0's pitch.
 
-Playing:
-- Each channel has a down counter. When it hits 1 it reloads with the period and steps to the next of its 32 samples. A period of 0 acts like 4096.
-- Noise on channels 4 and 5 uses an 18 bit shift register (start it at 1) that shifts every 64 * (31 - n) psg clocks with taps at bits 0, 1, 11, 12 and 17, and plays all high or all low.
-- LFO: when the LFO mode isn't 0, channel 1's sample (minus 16, times 1, 4 or 16 for modes 1 to 3) gets added to channel 0's period, and channel 1 runs slower (its period times the LFO speed). Bit 7 of the LFO control holds channel 1 at sample 0.
-
-Volume and mixing:
-- Turn each 4 bit volume into 0 to 31 (0 stays 0, n becomes 2n + 1). Then the number of steps quieter is 93 minus the main volume, the channel volume and the channel balance, capped at 31.
-- Use a 32 entry table where each step is 1.5 dB quieter: 341 at step 0 going down to 0 at step 31.
-- Every psg clock, save each channel's sample minus 16 and its left and right table value (0 if the channel is off). Then multiply each sample by its volume, add all 6 channels together, and register the result into left and right.
+Each channel counts down its period and steps to the next sample. Add up the volumes as 1.5 dB steps with a 32 entry table (31 is silent), multiply each sample (minus 16) by its volume, and add all 6 channels into left and right.
 */
 `timescale 1ns / 1ps
 
