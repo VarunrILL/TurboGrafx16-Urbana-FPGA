@@ -1,10 +1,18 @@
+/*This file was written as a mix of manual with AI guidance as well as portions of the code being written completely by AI. Primarly AI was used to properly
+initialize clocks due to some of the notation and syntax in the way that those submodules must be initalized. Guidance was used by asking AI which variables
+needed to be intialized in this file using assignments, or if they needed to be in a flip flop or combinational block instead. 
+
+
+Note that for the CPU, for parts that were written manually we used the software implementation of this emulator that is a public Github repo as reference.
+This documentation is linked in the lab report, our main job was to properly convert the software implemenatation into a hardware implementation.
+*/
 `timescale 1ns / 1ps
 
 //huc6280
 //this is the whole cpu chip, 
 //wires  the cpu core, mapper, timer, interrupt controller and io port 
 //also does the address decode
-//
+
 //bus signals
 //bus_addr: 21 bit address, stays same for whole cycle
 //bus_rd / bus_we: stay high for whole cycle
@@ -12,7 +20,7 @@
 //Note: memory writes when bus_we and bus_stb and chip select are high
 //the cpu reads bus_din on that same clock
 //rdy low makes cycle longer
-//
+
 //memory map by bank (bus_addr[20:13])
 //x00 to x7F  game rom       cs_rom
 //xF8 to xFB  work ram       cs_ram
