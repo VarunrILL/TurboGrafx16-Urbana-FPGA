@@ -8,3 +8,5 @@ Decided to keep these in a seperate folder to make it easier to tell what exactl
 
 Note that for the provided DDR3 files, slight changes were made to clock speeds to better fit our rom folder,
 and this was done using AI assitance.
+
+The USB (lw_usb) folder is also a provided module, but we left that file in the swfiles folder for simplicity
