@@ -1,3 +1,8 @@
+/* This file was coded manually, but used AI guidance to help us understand how the clock should be implemented.
+This is because the cpu has both fast and slow modes, which we had trouble understanding within the documentation
+We also used AI to check our module and help us made sure clocks and clock counters would run in sync
+*/
+
 `timescale 1ns / 1ps
 
 //huc6280 ce gen
