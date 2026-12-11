@@ -1,3 +1,9 @@
+/*This file was written with the following AI prompt:
+Write a simple SystemVerilog module called ddr3_rom_port for my FPGA.
+It reads a 16 byte line from DDR3 through the Xilinx MIG when my ROM cache asks for one.
+Until init_done, just pass the SD loader's address, command and enable through to the MIG. After that, use a 4 state FSM (IDLE, CMD, DATA, ACK): 
+wait for req, send a read, save the two 64 bit halves into line_data, then hold ack until req drops. Sync req with my cdc_sync first.
+*/
 `timescale 1ns / 1ps
 
 //ddr3 rom port
