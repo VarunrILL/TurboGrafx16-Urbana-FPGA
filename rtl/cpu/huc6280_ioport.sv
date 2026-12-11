@@ -1,3 +1,7 @@
+/* This file was written manually
+
+*/
+
 `timescale 1ns / 1ps
 
 //huc6280 ioport
