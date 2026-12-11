@@ -1,3 +1,7 @@
+/*
+Top level file and all submodules for the vce are written manually
+*/
+
 `timescale 1ns / 1ps
 
 //tg16 vce
