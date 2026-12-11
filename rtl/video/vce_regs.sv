@@ -1,3 +1,7 @@
+/*
+This file was written manually, modifiying ideas from lecture and lab 6/7
+*/
+
 `timescale 1ns / 1ps
 
 //vce regs
