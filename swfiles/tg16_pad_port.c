@@ -1,15 +1,6 @@
 /*
  * tg16_pad_port.c
- *
- * Writes the joypad byte to the gpio_usb_keycode AXI GPIO.
- *
- * The GPIO is accessed through a volatile pointer to its data registers, the
- * same way mb_blink.c drives the LED in the "Introduction to MicroBlaze"
- * document.  From the Xilinx AXI GPIO register map:
- *      base + 0x0 : GPIO_DATA   (channel 1)
- *      base + 0x8 : GPIO2_DATA  (channel 2)
- * Both channels are configured "All Outputs" in the block design, so the
- * direction (tri-state) registers do not need to be written.
+
  */
 #include "tg16_pad_port.h"
 #include "xparameters.h"
