@@ -1,3 +1,14 @@
+/*
+Generated with AI prompt:
+Write a SystemVerilog frame buffer module called framebuffer for my FPGA.
+It holds 512 x 240 dots of 9 bit color in block RAM, with the address as {y, x}.
+The write side is on wclk (we, waddr[16:0], wdata[8:0], wmode[1:0]) and the read side is on rclk (raddr[16:0] in, rdata[8:0] out).
+Make the read take 2 clocks so it fits block RAM timing.
+Also save the 2 bit dot mode of each line in a small 256 entry memory when the first dot of a line (x = 0) is written, and read it back right away with no clock (rline[7:0] in, rmode[1:0] out). 
+Start the memories at 0.
+*/
+
+
 `timescale 1ns / 1ps
 
 //frame buffer
