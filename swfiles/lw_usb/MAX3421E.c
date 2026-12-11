@@ -217,7 +217,7 @@ void MAX_busprobe(void) {
 	switch (bus_sample) {                   //start full-speed or low-speed host
 	case ( bmJSTATUS):
 		/*kludgy*/
-		if (usb_task_state != USB_ATTACHED_SUBSTATE_WAIT_RESET_COMPLETE) { //bus reset causes connection detect interrupt
+		if ((usb_task_state & USB_STATE_MASK) == USB_STATE_DETACHED) { //only start if nothing was attached yet
 			if (!(MAXreg_rd( rMODE) & bmLOWSPEED)) {
 				MAXreg_wr( rMODE, MODE_FS_HOST);         //start full-speed host
 				xil_printf("Starting in full speed\n");
@@ -283,6 +283,9 @@ void MAX3421E_init(void) {
 	Vbus_power( OFF);                                      //turn Vbus power off
 	//MAXreg_wr( rGPINIEN, bmGPINIEN7); //enable interrupt on GPIN7 (power switch overload flag)
 	Vbus_power( ON);
+	//wait 0.5 s so vbus can settle before we look for the keyboard
+		u32 t0 = XTmrCtr_GetValue(&Usb_timer, 0);
+		while (XTmrCtr_GetValue(&Usb_timer, 0) - t0 < 50000000) {}
 	/* configure host operation */
 	MAXreg_wr( rMODE, bmDPPULLDN | bmDMPULLDN | bmHOST | bmSEPIRQ); // set pull-downs, SOF, Host, Separate GPIN IRQ on GPX
 	//MAXreg_wr( rHIEN, bmFRAMEIE|bmCONDETIE|bmBUSEVENTIE );                      // enable SOF, connection detection, bus event IRQs
@@ -324,9 +327,8 @@ void MaxIntHandler(void) {
 		MAXreg_wr(rSNDBC, 0x00);//clear the send buffer (not really necessary, but clears interrupt)
 	}
 	if (HIRQ & bmBUSEVENTIRQ) {           //bus event is either reset or suspend
-		usb_task_state++;                       //advance USB task state machine
-		HIRQ_sendback |= bmBUSEVENTIRQ;
-	}
+			HIRQ_sendback |= bmBUSEVENTIRQ;    //just clear it, USB_Task sees the reset finish on its own
+		}
 	/* End HIRQ interrupts handling, clear serviced IRQs    */
 	MAXreg_wr( rHIRQ, HIRQ_sendback); //write '1' to CONDETIRQ to ack bus state change
 }
