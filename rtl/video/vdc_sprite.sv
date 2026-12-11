@@ -1,3 +1,9 @@
+//This file was written manually using the huc6270 
+//documentation for the sprite attribute table and 
+//sprite sizes
+
+//Drawing sprites over the background is the same idea as the ball in lab 6
+
 `timescale 1ns / 1ps
 
 //vdc sprite

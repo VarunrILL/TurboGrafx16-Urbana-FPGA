@@ -1,3 +1,11 @@
+//This file was written manually using the huc6270 
+//documentation for how the bat and tiles are stored in vram
+
+//Fetching a tile number and then reading its pattern 
+//is very similar to how we read the character code and
+//the font rom in lab 7 text controller, so most of 
+//the drawing logic is based on that
+
 `timescale 1ns / 1ps
 
 //vdc bg

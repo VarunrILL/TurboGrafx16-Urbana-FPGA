@@ -1,3 +1,8 @@
+//This file was written manually, it's the smae idea 
+//as the dual port bram vram we made in week 2 of lab 7
+
+//port a is for the cpu and port b is for drawing
+
 `timescale 1ns / 1ps
 
 //vdc vram

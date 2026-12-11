@@ -1,3 +1,8 @@
+//This file was written manually, it picks 
+//wether the background or sprite dot is on top
+
+//This is similar to how the color mapper in lab 6 worked
+
 `timescale 1ns / 1ps
 
 //vdc mix

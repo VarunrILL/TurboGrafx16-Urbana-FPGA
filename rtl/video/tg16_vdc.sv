@@ -1,3 +1,8 @@
+//This file was written manually, it is mostly just the wrapper that 
+//connects the vdc submodules together similar to how we connected the 
+//vga controller, color mapper and vram together in lab 6 and 7
+
+
 `timescale 1ns / 1ps
 
 //tg16 vdc

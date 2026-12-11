@@ -1,3 +1,9 @@
+//This file was written manually, the horizontal and vertical 
+//counters work the same way as the vga_controller from lab 6
+
+//We had to edit the numbers to match the huc6270 timing 
+//registers from the documentation
+
 `timescale 1ns / 1ps
 
 //vdc timing

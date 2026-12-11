@@ -1,3 +1,9 @@
+//This file was written manually using the huc6270 documentation 
+//for the register list and bit table
+
+//The way the cpu picks a register and then writes the data to them
+//is very similar to the axi registers we wrote for the text controller in lab 7
+
 `timescale 1ns / 1ps
 
 //vdc regs
