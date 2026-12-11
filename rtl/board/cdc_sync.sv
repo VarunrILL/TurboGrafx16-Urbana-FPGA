@@ -1,3 +1,5 @@
+//This file was written manually using documentation found online
+
 `timescale 1ns / 1ps
 
 //cdc sync
