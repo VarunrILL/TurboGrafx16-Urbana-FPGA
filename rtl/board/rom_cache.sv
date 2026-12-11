@@ -1,3 +1,7 @@
+/*This file was coded manually but using AI guidance, where we asked AI to create us a block diagram of 
+how this a cpu / rom cache should operate then manually reworte it in SystemVerilog code, and additionally
+converted the standard design for a directed map cache from chapter 5 of Patterson and Hennessy, Computer Organization and Design
+*/
 `timescale 1ns / 1ps
 
 //rom cache
