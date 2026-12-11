@@ -1,8 +1,10 @@
+//This module was written directly from tg16 documentation (manually)
+//Used data from the document to determine address sizes and how big the ram should be
+//Used documentation online to write bram as code instaed of initiallizing it as a vivado IP
 `timescale 1ns / 1ps
 
 //tg16 ram
 //8 KB work ram (banks xF8 to xFB)
-//written like this so vivado makes it a block ram
 
 module tg16_ram #(
     parameter ADDR_W = 13                //13 bits = 8192 bytes
