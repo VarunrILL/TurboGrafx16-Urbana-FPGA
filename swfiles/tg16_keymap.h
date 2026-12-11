@@ -1,4 +1,7 @@
 /*
+This file and the .c counterpart are written manually by hand
+assigns each keypad input to a bit, and also deals with the case where either left adn right or 
+up and down cannot be pressed at once
  * tg16_keymap.h
  * Joypad byte, 1 = pressed:
  *      bit 0  I          bit 4  UP
