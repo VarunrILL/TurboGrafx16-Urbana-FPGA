@@ -1,3 +1,14 @@
+/* Generated with AI prompt:
+Write a SystemVerilog module called hdmi_scan that reads my frame buffer out as 640 x 480 for an HDMI encoder, on a 25 MHz clock.
+Use my vga_controller module (pixel_clk, reset, hs, vs, active_nblank, drawX, drawY) for the timing.
+The picture is 512 wide in the middle with a 64 pixel black border on each side, and each frame buffer line is shown twice.
+Output fb_addr = {line, x} and fb_line, and read back fb_data[8:0] and fb_mode[1:0]. 
+Depending on fb_mode, each dot is 2, 1.5 or 1 pixels wide; for 1.5, use px * 683 >> 10 instead of a divider.
+The frame buffer data comes 2 clocks late, so delay hsync, vsync and vde by 2 clocks to match.
+The color is GGGRRRBBB, so turn each 3 bit color into 4 bits by copying the top bit to the bottom, and output black in the border.
+*/    
+
+
 `timescale 1ns / 1ps
 
 //hdmi scan
