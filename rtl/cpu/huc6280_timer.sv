@@ -1,3 +1,9 @@
+/*
+This file was written by hand originally, but due to bugs we were having with the clocks AI went
+over it and fixed bugged after reading the entire collection of cpu modules
+
+*/
+
 `timescale 1ns / 1ps
 
 //huc6280 timer
